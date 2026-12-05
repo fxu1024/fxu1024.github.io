@@ -47,8 +47,6 @@ grand_parent: Anywhere Cloud
 |File|Path on CCC Node 1|
 |CCC certificate|/opt/ccc-installation/tls/ccc/ccc-wildcard.crt|
 |CCC private key|/opt/ccc-installation/tls/ccc/ccc-wildcard.key|
-|CCF certificate|/opt/ccc-installation/tls/ccf/ccf.ecscloud.iopscloud.cloudera.com.key|
-|CCF private key|/opt/ccc-installation/tls/ccf/ccf.ecscloud.iopscloud.cloudera.com.pem|
 
 
 ## 2. Launch three OpenStack virtual machines
@@ -1007,6 +1005,17 @@ in a second terminal.
   fi
   /opt/ccc-installation/bin/flux --version
   ```
+
+## 19. Open the OpenStack Dashboard (Horizon)
+
+- log in using the username "admin" and the password "OPENSTACK_PASSWORD".
+
+![](../../assets/images/awc/ccc003.png)
+
+- You can view the compute and volume summary.
+
+![](../../assets/images/awc/ccc004.png)
+
 
 ## Troubleshooting Reference
 
