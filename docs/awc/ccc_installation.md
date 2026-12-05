@@ -996,7 +996,7 @@ in a second terminal.
   /opt/ccc-installation/openstack-cli-admin endpoint list
   ```
 
-## 18. Install the Flux CLI
+- Install the Flux CLI
 
   ```bash
   mkdir -p /opt/ccc-installation/bin
@@ -1010,7 +1010,7 @@ in a second terminal.
   /opt/ccc-installation/bin/flux --version
   ```
 
-## 19. Open the OpenStack Dashboard (Horizon)
+## 18. Open the OpenStack Dashboard (Horizon)
 
 - log in using the username "admin" and the password "OPENSTACK_PASSWORD".
 

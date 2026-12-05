@@ -42,19 +42,21 @@ grand_parent: Anywhere Cloud
 
 ## 3. Verify CSK installer prerequisites
 
+- Verify podman and kubectl
+
   ```bash  
   podman --version
   kubectl version --client=true
   ```
 
-## 4. Verify OpenStack access
+- Verify OpenStack access
 
   ```bash 
   /opt/ccc-installation/openstack-cli-admin token issue
   /opt/ccc-installation/openstack-cli-admin endpoint list
   ```
 
-## 5. Configure the OpenStack application credential for CCF
+## 4. Configure the OpenStack application credential for CCF
 
   ```bash 
   cd /opt/ccc-installation/ccf/csk
@@ -108,7 +110,7 @@ grand_parent: Anywhere Cloud
     && echo "PASS application credential is scoped to cloudera"
   ```
 
-## 6. Prepare the CSK cluster configuration
+## 5. Prepare the CSK cluster configuration
 
 - Check whether `external-net` and `external-subnet` exist:
 
@@ -360,7 +362,7 @@ grand_parent: Anywhere Cloud
   kubectl get csr
   ```
 
-- Install the Flux CLI
+- Install the tofu CLI
 
   ```bash
   cat > /opt/ccc-installation/tofu-cli <<EOF
@@ -374,7 +376,7 @@ grand_parent: Anywhere Cloud
   EOF
   ```
 
-## 7. Run the CSK installer
+## 6. Run the CSK installer
 
 - Start a tmux session
 
@@ -407,7 +409,7 @@ grand_parent: Anywhere Cloud
     "${CSK_IMAGE}" create
   ```
 
-## 8. Verify the CSK cluster
+## 7. Verify the CSK cluster
 
 - Check the status of the CSK cluster.
 
