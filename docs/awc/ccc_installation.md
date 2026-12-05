@@ -14,7 +14,9 @@ grand_parent: Anywhere Cloud
 
 ---
 
-## 1. Introduction to the Platform9 environment
+## 1. Prerequisites
+
+- Get the paywall registry credentials for accessing the following images. Save to /opt/ccc-installation/creds/paywall.txt.
 
 |Category|Item|Registry|
 |Cloudera Cloud Core|ccc-lcm|container.repository.cloudera.com/awc/cloudera/ccc-lcm:1.1.0-b50|
@@ -24,11 +26,31 @@ grand_parent: Anywhere Cloud
 |Anywhere Cloud|anywhere-cloud|container.repository.cloudera.com/awc/cloudera-helm/awc-core/anywhere-cloud:2.0.0-b.421|
 |Anywhere Cloud|Data Services Marketplace|container.repository.cloudera.com/awc/cloudera/awc-marketplace|
 
-|IP addresss |hostname |OS |description|
-|10.129.80.140|ip-10-129-80-140.iopscloud.cloudera.com |Centos 8.4|FREEIPA Server|
-|10.129.80.144|ip-10-129-80-144.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 1|
-|10.129.80.145|ip-10-129-80-145.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 2|
-|10.129.80.146|ip-10-129-80-146.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 3|
+- At least four virtual machines are required:
+
+|IP addresss |hostname |OS |description|Hardware Size|
+|10.129.80.140|ip-10-129-80-140.iopscloud.cloudera.com |Centos 8.4|FREEIPA Server|2 vcores,8GB RAM, 40GB disk|
+|10.129.80.144|ip-10-129-80-144.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 1|32 vcores,128GB RAM,1TB disk|
+|10.129.80.145|ip-10-129-80-145.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 2|32 vcores,128GB RAM,1TB disk|
+|10.129.80.146|ip-10-129-80-146.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 3|32 vcores,128GB RAM,1TB disk|
+
+- VLAN requirements:
+
+|Network|CIDR|Gateway|MTU|Purpose|
+|SE_INTERNAL_NET|10.129.80.0/22|10.129.80.1|9000|management,tunnel_vlan,ceph_vlan|
+|COMPUTE_POOL_01_NET|10.129.28.0/22|10.129.28.1|1500|provider_external_vlan|
+
+- Self-signed wildcard certificates:
+
+|File|Path on CCC Node 1|
+|CCC certificate|/opt/ccc-installation/tls/ccc/ccc-wildcard.crt|
+|CCC private key|/opt/ccc-installation/tls/ccc/ccc-wildcard.key|
+|CCF certificate|/opt/ccc-installation/tls/ccf/ccf.ecscloud.iopscloud.cloudera.com.key|
+|CCF private key|/opt/ccc-installation/tls/ccf/ccf.ecscloud.iopscloud.cloudera.com.pem|
+
+- Create the wildcard records to covers all service hostnames.
+
+
 
 ## 2. Launch three OpenStack virtual machines
 
@@ -103,6 +125,8 @@ grand_parent: Anywhere Cloud
   | fa:16:3e:13:dd:26 |
   +-------------------+
   ```
+
+![](../../assets/images/awc/ccc002.png)
 
 ## 3. Update the hostname and configure network interface
 
@@ -417,6 +441,8 @@ and for **`ubuntu@`** SSH to cluster nodes (create the key only if missing).
   
   sudo apt update
   sudo apt install -y apache2-utils
+
+  # Create and maintain an HTTP user authentication file; please manually add usernames and passwords to /opt/ccc-installation/creds/harbor.txt
   sudo htpasswd -Bc /opt/site-registry/auth/htpasswd admin
   
   sudo openssl req -newkey rsa:4096 \
@@ -752,7 +778,7 @@ in a second terminal.
   curl -v https://keystone.ccc.ecscloud.iopscloud.cloudera.com/v3/
   ```
 
-## 16. 
+## 16. Rebuilding Nova Compute Pods
 
 - Pause the entire `kustomize-controller` while keeping the `helm-controller` running:
 
