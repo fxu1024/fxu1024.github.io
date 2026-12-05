@@ -2,7 +2,7 @@
 layout: default
 title: Deploying Cloudera Cloud Core on Platform9
 nav_order: 1
-parent: deployment
+parent: Deployment
 grand_parent: Anywhere Cloud
 ---
 
@@ -149,50 +149,52 @@ netplan apply
 
 - Disable 5-level paging by adding `no5lvl` to the GRUB kernel boot parameters. This change **requires a host reboot to take effect**.
   - Back up and edit the GRUB configuration file:
+  ```bash
+  sudo cp -a /etc/default/grub /etc/default/grub.before-no5lvl
+  sudo vi /etc/default/grub
+  ```
 
-```bash
-sudo cp -a /etc/default/grub /etc/default/grub.before-no5lvl
-sudo vi /etc/default/grub
-```
   - Locate `GRUB_CMDLINE_LINUX` and **append `no5lvl` inside the quotation marks** of the existing parameters. For example, if it currently looks like this:
-
-```bash
-GRUB_CMDLINE_LINUX="console=tty1 console=ttyS0"
-```
-
+  
+  ```bash
+  GRUB_CMDLINE_LINUX="console=tty1 console=ttyS0"
+  ```
+  
   - Change it to:
 
-```bash
-GRUB_CMDLINE_LINUX="console=tty1 console=ttyS0 no5lvl"
-```
+  ```bash
+  GRUB_CMDLINE_LINUX="console=tty1 console=ttyS0 no5lvl"
+  ```
 
   - If it is currently empty, change it to:
 
-```bash
-GRUB_CMDLINE_LINUX="no5lvl"
-```
+  ```bash
+  GRUB_CMDLINE_LINUX="no5lvl"
+  ```
 
   - Keep all other parameters in the file intact. After saving the file, regenerate the GRUB configuration:
 
-```bash
-sudo update-grub
-```
+  ```bash
+  sudo update-grub
+  ```
 
   - Confirm the command succeeds, then reboot the host during a maintenance window:
 
-```bash
-sudo reboot
-```
+  ```bash
+  sudo reboot
+  ```
 
   - After rebooting, verify that the running kernel has loaded the parameter:
 
-```bash
-cat /proc/cmdline
-```
+  ```bash
+  cat /proc/cmdline
+  ```
 
   - The output should include `no5lvl`. You can also verify that 5-level paging (`la57`) is no longer active by running:
 
-```bash
-grep -m1 '^flags' /proc/cpuinfo | grep -o '\bla57\b' || echo "la57 not shown"
-```
+  ```bash
+  grep -m1 '^flags' /proc/cpuinfo | grep -o '\bla57\b' || echo "la57 not shown"
+  ```
+
+
 
