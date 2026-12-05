@@ -383,14 +383,18 @@ and for **`ubuntu@`** SSH to cluster nodes (create the key only if missing).
   done
   ```
 
-## 12. Install Podman on the installation node
+## 12. Log in to Cloudera container registry and pull the CCC LCM installer image 
+
+- Install Podman on the installation node
+
   ```bash
   apt update
   apt install -y podman
   podman --version
   ```
 
-## 13. Log in to Cloudera container registry and pull the CCC LCM installer image
+- Pull the CCC LCM installer image
+
   ```bash
   PAYWALL_CREDS=/opt/ccc-installation/creds/paywall.txt
   CLDR_REGISTRY="container.repository.cloudera.com"
@@ -404,7 +408,7 @@ and for **`ubuntu@`** SSH to cluster nodes (create the key only if missing).
   podman image exists "${IMAGE}" && echo "PASS ${IMAGE}"
   ```
 
-## 14. Create local Site OCI registry
+## 13. Create local Site OCI registry
 
 - Download and run the Docker Registry version 2 container on the node `feng-ccc1`.
 
@@ -516,7 +520,7 @@ and for **`ubuntu@`** SSH to cluster nodes (create the key only if missing).
   echo "PASS ${TARGET}"
   ```
 
-## 15. Run the CCC LCM installer (unattended)
+## 14. Run the CCC LCM installer (unattended)
 
 - Use tmux. During stage **`flux`**, run [Pre-create OpenStack TLS secrets](#pre-create-openstack-tls-secrets-during-the-flux-stage)
 in a second terminal.
@@ -524,7 +528,7 @@ in a second terminal.
 - Prepare installer config files (inventory.ini, inventory.yaml, site.yaml)
 
   ```bash
-mkdir -p /opt/ccc-installation/config
+  mkdir -p /opt/ccc-installation/config
 
   cat >/opt/ccc-installation/config/inventory.ini <<EOF
   [all]
@@ -675,7 +679,7 @@ mkdir -p /opt/ccc-installation/config
   sudo tail -f /opt/ccc-installation/logs/installer-runtime-log-*.log
   ```
 
-## 16. Pre-create OpenStack TLS secrets during the `flux` stage
+## 15. Pre-create OpenStack TLS secrets during the `flux` stage
 
 - While the installer is on stage **`flux`**, in a **second terminal**:
   
@@ -748,7 +752,7 @@ mkdir -p /opt/ccc-installation/config
   curl -v https://keystone.ccc.ecscloud.iopscloud.cloudera.com/v3/
   ```
 
-## 17. Create OpenStack admin RC file and build CLI wrappers
+## 16. Create OpenStack admin RC file and build CLI wrappers
 
 - On Ubuntu/Debian:
   - /usr/local/share/ca-certificates/*.crt: A directory for local trusted certificates added manually by an administrator.
@@ -850,7 +854,7 @@ mkdir -p /opt/ccc-installation/config
   /opt/ccc-installation/openstack-cli-admin endpoint list
   ```
 
-## 18. Install the Flux CLI
+## 17. Install the Flux CLI
 
   ```bash
   mkdir -p /opt/ccc-installation/bin
@@ -864,4 +868,25 @@ mkdir -p /opt/ccc-installation/config
   /opt/ccc-installation/bin/flux --version
   ```
 
+## Troubleshooting Reference
+
+### issue 1. SSL: CERTIFICATE_VERIFY_FAILED
+
+- Errors
+
+  ```text
+  [Deploy Cloud Stack:stderr] SSL exception connecting to https://keystone.ccc.ecscloud.iopscloud.cloudera.com/v3/auth/tokens: HTTPSConnectionPool(host='keystone.ccc.ecscloud.iopscloud.cloudera.com', port=443): Max retries exceeded with url: /v3/auth/tokens (Caused by SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1065)')))
+  ```
+
+- Solution
+
+  ```bash
+  # Install the CA into the system certificate store on Ubuntu:
+  install -m 0644 \
+  /opt/ccc-installation/tls/ccc/ccc-wildcard.crt \
+  /usr/local/share/ca-certificates/ccc-wildcard.crt
+  update-ca-certificates
+  # Verify
+  curl -v https://keystone.ccc.ecscloud.iopscloud.cloudera.com/v3/
+  ```
 
