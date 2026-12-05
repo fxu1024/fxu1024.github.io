@@ -522,7 +522,7 @@ and for **`ubuntu@`** SSH to cluster nodes (create the key only if missing).
 
 ## 14. Run the CCC LCM installer (unattended)
 
-- Use tmux. During stage **`flux`**, run [Pre-create OpenStack TLS secrets](#pre-create-openstack-tls-secrets-during-the-flux-stage)
+- Use tmux. During stage **`flux`**, run [Pre-create OpenStack TLS secrets](https://fxu1024.github.io/docs/awc/ccc_installation/#15-pre-create-openstack-tls-secrets-during-the-flux-stage)
 in a second terminal.
 
 - Prepare installer config files (inventory.ini, inventory.yaml, site.yaml)
@@ -655,7 +655,7 @@ in a second terminal.
     --unattended
   ```
 
- - Resume if failed in `ccf_resources` stage
+ - Resume if failed in stage ccf_resources
   
   ```bash
   podman run --rm --name ccc-lcm --network host \
@@ -752,7 +752,128 @@ in a second terminal.
   curl -v https://keystone.ccc.ecscloud.iopscloud.cloudera.com/v3/
   ```
 
-## 16. Create OpenStack admin RC file and build CLI wrappers
+## 16. 
+
+- Pause the entire `kustomize-controller` while keeping the `helm-controller` running:
+
+  ```bash
+  kubectl -n flux-system scale deployment kustomize-controller --replicas=0
+  ```
+- Verify that it has stopped:
+
+  ```bash
+  kubectl -n flux-system get deployment kustomize-controller
+  ```
+
+  ```text
+  Expected output:
+  0/0
+  ```
+
+- Modify the `libvirt` values for Nova:
+
+  ```bash
+  kubectl -n openstack patch helmrelease nova \
+    --type=merge \
+    -p '{
+      "spec": {
+        "values": {
+          "conf": {
+            "nova": {
+              "libvirt": {
+                "virt_type": "kvm",
+                "cpu_mode": "custom",
+                "cpu_model_extra_flags":null,
+                "cpu_models": "Haswell-noTSX-IBRS"
+              }
+            }
+          }
+        }
+      }
+    }'
+  ```
+
+- Trigger an immediate Helm reconciliation:
+
+  ```bash
+  kubectl -n openstack annotate helmrelease nova \
+  reconcile.fluxcd.io/requestedAt="$(date -Iseconds)" \
+  --overwrite
+  ```bash
+
+- Check if the Helm Controller has processed this new generation:
+
+  ```bash
+  kubectl -n openstack get helmrelease nova \
+  -o jsonpath='{.metadata.generation}{" observed="}{.status.observedGeneration}{"\n"}{range .status.conditions[*]}{.type}{"="}{.status}{" reason="}{.reason}{" message="}{.message}{"\n"}{end}'  
+  ```  
+
+- Monitor the `Ready` status; wait until it becomes `True`.
+
+- Add a `post-render` patch to prevent the chart from overwriting the configuration with an incorrect `--use-fqdn` setting:
+
+  ```bash
+  kubectl -n openstack patch daemonset nova-compute-default \
+  --type=json \
+  -p '[
+    {
+      "op": "remove",
+      "path": "/spec/template/spec/containers/0/startupProbe/exec/command/7"
+    }
+  ]'
+  ```
+
+- Check if the DaemonSet still contains --use-fqdn
+
+  ```bash
+  kubectl -n openstack get daemonset nova-compute-default \
+  -o jsonpath='{.spec.template.spec.containers[0].startupProbe.exec.command}{"\n"}'
+  ```
+
+- Check if the HelmRelease still retains the post-render configuration:
+
+  ```bash
+  kubectl -n openstack get helmrelease nova \
+  -o jsonpath='{.spec.postRenderers}{"\n"}'
+  ```
+
+- Wait for all Nova Compute Pods to be recreated:
+
+  ```bash
+  kubectl -n openstack rollout status daemonset/nova-compute-default --timeout=15m
+
+  kubectl -n openstack get pods -l application=nova,component=compute
+  ```
+
+- Verify that the new configuration has been applied within the container:
+
+  ```bash
+  kubectl -n openstack exec \
+  $(kubectl -n openstack get pod -l application=nova,component=compute \
+    -o jsonpath='{.items[0].metadata.name}') \
+  -c nova-compute -- \
+  awk '/^\[libvirt\]/{p=1} p&&NF{print} /^\[/{if($0!="[libvirt]") p=0}' \
+  /etc/nova/nova.conf
+  ```
+
+  ```text
+  [libvirt]
+  connection_uri = qemu+unix:///system?socket=/run/libvirt/libvirt-sock
+  cpu_mode = custom
+  cpu_models = Haswell-noTSX-IBRS
+  disk_cachemodes = network=writeback
+  hw_disk_discard = unmap
+  images_rbd_ceph_conf = /etc/ceph/ceph.conf
+  images_rbd_pool = vms
+  images_type = qcow2
+  rbd_secret_uuid = 457eb676-33da-42ec-9a8c-9293d545c337
+  rbd_user = cinder
+  virt_type = qemu
+  [neutron]
+  ```
+
+
+## 17. Create OpenStack admin RC file and build CLI wrappers
 
 - On Ubuntu/Debian:
   - /usr/local/share/ca-certificates/*.crt: A directory for local trusted certificates added manually by an administrator.
@@ -854,7 +975,7 @@ in a second terminal.
   /opt/ccc-installation/openstack-cli-admin endpoint list
   ```
 
-## 17. Install the Flux CLI
+## 18. Install the Flux CLI
 
   ```bash
   mkdir -p /opt/ccc-installation/bin
@@ -879,7 +1000,8 @@ in a second terminal.
   ```
 
 - Solution
-
+  - Please see [Create OpenStack admin RC file and build CLI wrappers](https://fxu1024.github.io/docs/awc/ccc_installation/#16-create-openstack-admin-rc-file-and-build-cli-wrappers)
+  
   ```bash
   # Install the CA into the system certificate store on Ubuntu:
   install -m 0644 \
@@ -889,4 +1011,45 @@ in a second terminal.
   # Verify
   curl -v https://keystone.ccc.ecscloud.iopscloud.cloudera.com/v3/
   ```
+
+
+### issue 2. KVM: entry failed, hardware error 0x8
+
+- Errors
+
+  ```text
+  kubectl -n openstack exec libvirt-libvirt-default-g2q79 \
+    -c libvirt -- \
+    tail -n 200 /var/log/libvirt/qemu/instance-00000008.log
+  
+  KVM: entry failed, hardware error 0x8
+  EAX=00000000 EBX=00000000 ECX=00000000 EDX=000606a6
+  ESI=00000000 EDI=00000000 EBP=00000000 ESP=00000000
+  EIP=0000fff0 EFL=00000002 [-------] CPL=0 II=0 A20=1 SMM=0 HLT=0
+  ES =0000 00000000 0000ffff 00009300
+  CS =f000 ffff0000 0000ffff 00009b00
+  SS =0000 00000000 0000ffff 00009300
+  DS =0000 00000000 0000ffff 00009300
+  FS =0000 00000000 0000ffff 00009300
+  GS =0000 00000000 0000ffff 00009300
+  LDT=0000 00000000 0000ffff 00008200
+  TR =0000 00000000 0000ffff 00008b00
+  GDT=     00000000 0000ffff
+  IDT=     00000000 0000ffff
+  CR0=60000010 CR2=00000000 CR3=00000000 CR4=00000000
+  DR0=0000000000000000 DR1=0000000000000000 DR2=0000000000000000 DR3=0000000000000000 
+  DR6=00000000ffff0ff0 DR7=0000000000000400
+  EFER=0000000000000000
+  ```
+
+- Root Cause
+  - The presence of `la57` in the host's `/proc/cpuinfo` indicates that its kernel is utilizing five-level paging. With five-level paging, the LA57 bit in the host's CR4 register is set to 1, and kernel addresses are 57-bit canonical addresses (e.g., `0xff11…`). If the KVM hypervisor (at the L0 level) handles the validation of these 57-bit canonical addresses—or the corresponding CR4 register checks—incorrectly, it can trigger "error 0x8." Upstream KVM has addressed such issues; around the time of the Linux 6.13 kernel release, a series of patches was introduced to correct canonical address checks related to LA57, including those involving VMX host-state fields.
+  - When the `no5lvl` parameter is applied, Ubuntu switches to four-level paging. In this configuration, the LA57 bit in the host's CR4 register becomes 0, and addresses revert to the 48-bit range—effectively bypassing the code paths where these problematic checks occur.
+
+- Solution
+  - Disable 5-level paging by adding no5lvl to the GRUB kernel boot parameters.
+  - Please see [Set kernel sysctl settings on all nodes](https://fxu1024.github.io/docs/awc/ccc_installation/#7-set-kernel-sysctl-settings-on-all-nodes)
+
+
+
 
