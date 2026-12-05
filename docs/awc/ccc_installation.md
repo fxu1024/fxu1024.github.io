@@ -38,117 +38,119 @@ grand_parent: Anywhere Cloud
 
 - Load the above variables into the current shell session.
 
-- Lunch 3 instances (`feng-ccc1` ~ `feng-ccc3`) using the OpenStack CLI.
-    - Taking `feng-ccc1` as an example.
-    - --image: Specifies the source operating system image (Ubuntu 24.04) used to boot the instance.
-    - --flavor: Defines the hardware sizing profile (32 CPU cores, 128GB RAM).
-    - --security-group: Attaches the default virtual firewall ruleset.
-    - --availability-zone: Targets the specific CLOUD physical compute zone.
-    - --key-name: Injects the public SSH key associated with feng-keypair.
-    - --property group: Attaches custom metadata (key=value) to the instance.
-    - --boot-from-volume 160: Instructs OpenStack (Cinder) to create a persistent 160 GB block storage volume.
-    - --port osft-nw-port-10-129-80-144: Connects the instance to a pre-created Neutron network port (osft-nw-port-10-129-80-144).
-    - feng-ccc1: Specify the display name of the new virtual machine.
+- Lunch 3 instances (`feng-ccc1` ~ `feng-ccc3`) using the OpenStack CLI. Taking `feng-ccc1` as an example.
+  - *--image*: Specifies the source operating system image (**Ubuntu 24.04**) used to boot the instance.
+  - *--flavor*: Defines the hardware sizing profile (**32 CPU cores, 128GB RAM**).
+  - *--security-group*: Attaches the default virtual firewall ruleset.
+  - *--availability-zone*: Targets the specific CLOUD physical compute zone.
+  - *--key-name*: Injects the public SSH key associated with feng-keypair.
+  - *--property group*: Attaches custom metadata (key=value) to the instance.
+  - *--boot-from-volume*: Instructs OpenStack (Cinder) to create a persistent **160 GB** block storage volume.
+  - *--port*: Connects the instance to a pre-created Neutron network port (osft-nw-port-10-129-80-144).
+  - *feng-ccc1*: Specify the display name of the new virtual machine.
 
-```bash
-openstack server create \
-  --image ubuntu-24-04-base \
-  --flavor  r2.2xlarge \
-  --security-group default \
-  --availability-zone CLOUD \
-  --key-name feng-keypair \
-  --property group=602829f3-78eb-45e8-8cc2-e570f8be5378 \
-  --boot-from-volume 160  \
-  --port osft-nw-port-10-129-80-144 \
-  feng-ccc1
-```
+  ```bash
+  openstack server create \
+    --image ubuntu-24-04-base \
+    --flavor  r2.2xlarge \
+    --security-group default \
+    --availability-zone CLOUD \
+    --key-name feng-keypair \
+    --property group=602829f3-78eb-45e8-8cc2-e570f8be5378 \
+    --boot-from-volume 160  \
+    --port osft-nw-port-10-129-80-144 \
+    feng-ccc1
+  ```
 
 - Create 3 Cinder block storage volumes (`feng-ccc1` ~ `feng-ccc3`) using the OpenStack CLI.
 
-```bash
-openstack volume create \
-  --size 1000 \
-  --availability-zone nova \
-  --non-bootable \
-  --read-write \
-  feng-ccc1
-```
+  ```bash
+  openstack volume create \
+    --size 1000 \
+    --availability-zone nova \
+    --non-bootable \
+    --read-write \
+    feng-ccc1
+  ```
 
 - Attache the volume (`feng-ccc1` ~ `feng-ccc3`) to the running instance (`feng-ccc1` ~ `feng-ccc3`).
 
-```bash
-openstack server add volume \
-  --device '/dev/vdb' \
-  feng-ccc1   \
-  feng-ccc1
-```
+  ```bash
+  openstack server add volume \
+    --device '/dev/vdb' \
+    feng-ccc1   \
+    feng-ccc1
+  ```
 
 - Attache an additional virtual network interface (NIC) to the running instance (`feng-ccc1` ~ `feng-ccc3`).
 
-```bash
-openstack server add network feng-ccc1 COMPUTE_POOL_01_NET
-```
+  ```bash
+  openstack server add network feng-ccc1 COMPUTE_POOL_01_NET
+  ```
 
 - Get MAC Address of the additional virtual network interface (`feng-ccc1` ~ `feng-ccc3`).
 
-```bash
-openstack port list \
-  --server feng-ccc1 \
-  --network COMPUTE_POOL_01_NET \
-  -c "MAC Address"
-```
-+-------------------+
-| MAC Address       |
-+-------------------+
-| fa:16:3e:13:dd:26 |
-+-------------------+
+  ```bash
+  openstack port list \
+    --server feng-ccc1 \
+    --network COMPUTE_POOL_01_NET \
+    -c "MAC Address"
+  ```
+  ```text
+  +-------------------+
+  | MAC Address       |
+  +-------------------+
+  | fa:16:3e:13:dd:26 |
+  +-------------------+
+  ```
 
 ## 3. Update the host configuration before installing CCC
 
 - Use standardized hostnames(ip-<ipv4 address>.iopscloud.cloudera.com).
 
-```bash
-ssh ubuntu@feng-ccc1
-sudo -i
-hostnamectl set-hostname ip-10-129-80-140.iopscloud.cloudera.com
-```
+  ```bash
+  ssh ubuntu@feng-ccc1
+  sudo -i
+  hostnamectl set-hostname ip-10-129-80-140.iopscloud.cloudera.com
+  ```
 
 - Allow direct SSH logins as the root user using a password.
 
-```bash
-echo "PermitRootLogin yes
-PasswordAuthentication yes" > /etc/ssh/sshd_config.d/00-root-login.conf
-sed -i '1d' /root/.ssh/authorized_keys
-systemctl restart ssh
-```
+  ```bash
+  echo "PermitRootLogin yes
+  PasswordAuthentication yes" > /etc/ssh/sshd_config.d/00-root-login.conf
+  sed -i '1d' /root/.ssh/authorized_keys
+  systemctl restart ssh
+  ```
 
 - Configure an additional network interface (using Netplan) and rename it predictably to `ens8` for VLAN trunks.
 
-```bash
-export MAC_ADDRESS="fa:16:3e:13:dd:26"
-cat > /etc/netplan/60-provider.yaml <<EOF
-network:
-  version: 2
-  renderer: networkd
-  ethernets:
-    provider-uplink:
-      match:
-        macaddress: "${MAC_ADDRESS}"
-      set-name: ens8
-      dhcp4: false
-      dhcp6: false
-      link-local: []
-      mtu: 1500
-      optional: true  
-EOF
-
-chmod 600 /etc/netplan/60-provider.yaml
-netplan generate
-netplan apply
-```
+  ```bash
+  export MAC_ADDRESS="fa:16:3e:13:dd:26"
+  cat > /etc/netplan/60-provider.yaml <<EOF
+  network:
+    version: 2
+    renderer: networkd
+    ethernets:
+      provider-uplink:
+        match:
+          macaddress: "${MAC_ADDRESS}"
+        set-name: ens8
+        dhcp4: false
+        dhcp6: false
+        link-local: []
+        mtu: 1500
+        optional: true  
+  EOF
+  
+  chmod 600 /etc/netplan/60-provider.yaml
+  netplan generate
+  netplan apply
+  ```
 
 - Disable 5-level paging by adding `no5lvl` to the GRUB kernel boot parameters. This change **requires a host reboot to take effect**.
   - Back up and edit the GRUB configuration file:
+
   ```bash
   sudo cp -a /etc/default/grub /etc/default/grub.before-no5lvl
   sudo vi /etc/default/grub
