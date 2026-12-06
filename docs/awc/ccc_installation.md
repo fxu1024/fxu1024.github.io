@@ -41,10 +41,10 @@ grand_parent: Anywhere Cloud
 - Create the [wildcard records](https://fxu1024.github.io/docs/awc/ccc_installation/#4-manually-create-ccc-dns-records) to covers all service hostnames.
 
 - [VLAN requirements](https://fxu1024.github.io/docs/awc/ccc_installation/#3-update-the-hostname-and-configure-network-interface):
+  - The CCC infrastructure uses two upstream networks. SE_INTERNAL_NET (10.129.80.0/22) carries management, Ceph, and VXLAN tunnel traffic through ens3. COMPUTE_POOL_01_NET (10.129.28.0/22) provides external connectivity through ens8 and the OVS bridge br-ex. Both interfaces were observed with an MTU of 1500. Inside CCC OpenStack, this network is exposed as a flat provider network, external-net, which advertises an MTU of 9000.
+  - The CSK and AWC clusters run on OpenStack virtual machines connected to separate VXLAN tenant networks. Both use 192.168.101.0/24, but they are isolated networks with different VNIs: CSK uses VNI 940 and MTU 1450; AWC uses VNI 80 and MTU 8950. Each has its own HA router connecting it to the provider external network.
 
-|Network|CIDR|Gateway|MTU|Purpose|
-|SE_INTERNAL_NET|10.129.80.0/22|10.129.80.1|9000|management, tunnel_vlan ,ceph_vlan|
-|COMPUTE_POOL_01_NET|10.129.28.0/22|10.129.28.1|1500|provider_external_vlan|
+![](../../assets/images/awc/ccc005.png)
 
 - [Self-signed wildcard certificates](https://fxu1024.github.io/docs/awc/ccc_installation/#15-pre-create-openstack-tls-secrets-during-the-flux-stage):
 
