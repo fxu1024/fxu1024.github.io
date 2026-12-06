@@ -501,3 +501,31 @@ URL). Region: **`default`**.
   - Check `/opt/ccc-installation/ccf/ccf-lcm/.secrets-vault-init.json` to retrieve the `unseal_keys_b64`.
   - Please see [rebuilding-nova-compute-pods](https://fxu1024.github.io/docs/awc/ccc_installation/#16-rebuilding-nova-compute-pods).
 
+
+### issue 5. The remote certificate is invalid because of errors in the certificate chain: UntrustedRoot 
+
+- Errors
+  - The pod `taikun-alert-poller` logs show an error: The remote certificate is invalid because of errors in the certificate chain: UntrustedRoot
+
+- Root Cause
+  - The rules above indicate that Kyverno matches the following two types of Pods:
+  1. Pods that carry the label `ccf.cloudera.com/inject-ca: "true"` (namespace labels are not considered).
+  2. Pods in the `tekton` namespace that carry the label `app.kubernetes.io/managed-by: tekton-pipelines`.
+
+  ```bash
+  root@ip-10-129-80-144:~# kubectl get clusterpolicy inject-ca-bundle -o jsonpath='{range .spec.rules[*]}{.name}{"\n"}{.match}{"\n\n"}{end}'
+  inject-ca-bundle
+  {"any":[{"resources":{"kinds":["Pod"],"selector":{"matchLabels":{"ccf.cloudera.com/inject-ca":"true"}}}},{"resources":{"kinds":["Pod"],"namespaces":["tekton"],"selector":{"  matchLabels":{"app.kubernetes.io/managed-by":"tekton-pipelines"}}}}]}
+  ```
+
+- Solution
+  - 
+
+  ```bash
+  for i in hub taikun-api taikun-console taikun-ui; do
+    kubectl -n taikun annotate ingress $i cert-manager.io/cluster-issuer=eksproxy-ca-issuer --overwrite
+  done
+  kubectl -n tekton-pipelines annotate ingress tekton-dashboard cert-manager.io/cluster-issuer=eksproxy-ca-issuer --overwrite
+  kubectl -n taikun delete certificaterequest --all
+  kubectl get certificate -A
+  ```
