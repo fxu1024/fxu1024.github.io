@@ -480,3 +480,24 @@ URL). Region: **`default`**.
   kubectl -n taikun rollout restart deployment/openstack-web-client
   kubectl -n taikun rollout status deployment/openstack-web-client --timeout=120s
   ```
+
+### issue 4. 
+
+- Errors
+  - The HelmRelease `percona-pg-operator` failed to run.
+
+  ```bash
+  kubectl -n pg-operator logs percona-pg-operator-84b8f69d99-qjr5v
+  ```
+
+  ```text
+  Fatal glibc error: CPU does not support x86-64-v3
+  ```  
+
+- Root Cause
+  - The current `cpu_models` for Nova Compute need to be changed to `Haswell-noTSX-IBRS`.
+
+- Solution
+  - Check `/opt/ccc-installation/ccf/ccf-lcm/.secrets-vault-init.json` to retrieve the `unseal_keys_b64`.
+  - Please see [rebuilding-nova-compute-pods](https://fxu1024.github.io/docs/awc/ccc_installation/#16-rebuilding-nova-compute-pods).
+

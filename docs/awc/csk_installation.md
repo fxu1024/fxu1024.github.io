@@ -480,3 +480,54 @@ grand_parent: Anywhere Cloud
   - Remove property `hw:mem_page_size` for all flavors.
   - Please see [Prepare the CSK cluster configuration](https://fxu1024.github.io/docs/awc/csk_installation/#5-prepare-the-csk-cluster-configuration)
 
+
+### issue 2. dial tcp 10.129.29.202:22: i/o timeout
+
+- Errors
+
+  ```text
+  2026-11-25T13:59:29Z INF /src/csk-cluster-manager/internal/manager/manager.go:183 Waiting for SSH access on bastion component=manager
+  2026-11-25T13:59:39Z ERR /src/csk-cluster-manager/internal/orchestrator/ssh.go:195 Failed to dial 10.129.29.202 error="ssh dial 10.129.29.202: dial tcp 10.129.29.202:22: i/o   timeout" component=orchestrator
+  ```text
+
+- Root Cause
+  - The issue lies with the Layer 2 network upstream of `ens8`, where the MAC/ARP security policy for the virtual network interface does not permit the router's MAC address, `fa:16:3e:b9:01:98`. The new floating IP has not yet been confirmed as added to the `allowed-address pairs` of the upstream cloud port.
+
+  ```text
+  root@ip-10-129-80-144:~# ip netns exec qrouter-1475bea6-c19f-40ed-be02-ce5c6f0bdab9 \
+    ip -br address
+  ......
+  qg-00b51bd8-05@if40 UP             10.129.29.202/32 10.129.29.204/32 10.129.29.237/22 10.129.31.239/32 fe80::f816:3eff:feb9:198/64 
+  
+  # The external network interface is qg-00b51bd8-05
+  root@ip-10-129-80-144:~# ip netns exec qrouter-1475bea6-c19f-40ed-be02-ce5c6f0bdab9 \
+    ip link show qg-00b51bd8-05
+  4: qg-00b51bd8-05@if40: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9000 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+      link/ether fa:16:3e:b9:01:98 brd ff:ff:ff:ff:ff:ff link-netnsid 0
+  ```
+
+- Solution
+  - Permit the router's MAC address.
+
+  ```bash  
+  # Port feng-ccc1
+  openstack port set 0e680f62-5fcc-4a15-8ecb-d400b90533bc \
+    --allowed-address ip-address=10.129.29.237,mac-address=fa:16:3e:b9:01:98 \
+    --allowed-address ip-address=10.129.29.202,mac-address=fa:16:3e:b9:01:98 \
+    --allowed-address ip-address=10.129.31.239,mac-address=fa:16:3e:b9:01:98 \
+    --allowed-address ip-address=10.129.29.204,mac-address=fa:16:3e:b9:01:98
+  
+  # Port feng-ccc2
+  openstack port set d733a6bb-1dcf-4ddc-add7-b57a1bb155ac \
+    --allowed-address ip-address=10.129.29.237,mac-address=fa:16:3e:b9:01:98 \
+    --allowed-address ip-address=10.129.29.202,mac-address=fa:16:3e:b9:01:98 \
+    --allowed-address ip-address=10.129.31.239,mac-address=fa:16:3e:b9:01:98 \
+    --allowed-address ip-address=10.129.29.204,mac-address=fa:16:3e:b9:01:98
+  
+  # Port feng-ccc3
+  openstack port set 49525635-6b38-4e73-9a17-7a7748e98ff6 \
+    --allowed-address ip-address=10.129.29.237,mac-address=fa:16:3e:b9:01:98 \
+    --allowed-address ip-address=10.129.29.202,mac-address=fa:16:3e:b9:01:98 \
+    --allowed-address ip-address=10.129.31.239,mac-address=fa:16:3e:b9:01:98 \
+    --allowed-address ip-address=10.129.29.204,mac-address=fa:16:3e:b9:01:98
+  ```
