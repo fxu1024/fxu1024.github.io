@@ -481,7 +481,7 @@ URL). Region: **`default`**.
   kubectl -n taikun rollout status deployment/openstack-web-client --timeout=120s
   ```
 
-### issue 4. 
+### issue 4. CPU does not support x86-64-v3
 
 - Errors
   - The HelmRelease `percona-pg-operator` failed to run.

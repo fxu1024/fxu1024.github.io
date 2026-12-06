@@ -389,7 +389,7 @@ Name as `default`).
     nslookup container.repository.cloudera.com. 10.233.0.10
   ```
 
-### issue 2. dial tcp 10.129.29.202:22: i/o timeout
+### issue 2. https://console.awc.ecscloud.iopscloud.cloudera.com/ cannot be opened
 
 - Errors
   - https://console.awc.ecscloud.iopscloud.cloudera.com/ cannot be opened.
