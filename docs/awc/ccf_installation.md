@@ -150,6 +150,8 @@ URL). Region: **`default`**.
     --non-interactive \
     --yes
   ```
+  
+  - If the `rabbitmq` HelmRelease remains in an "Unknown: reconciliation in progress" state, please see [issue 2](https://fxu1024.github.io/docs/awc/ccf_installation/#issue-2-http-access-denied-user-taikun---invalid-credentials).
 
 
 ## 5. Apply customer TLS secrets
@@ -298,13 +300,17 @@ URL). Region: **`default`**.
 
 ## 11. Add OpenStack cloud credentials in CCF
 
-- Prepare for registering CLOUD CREDENTIALS
+- Prepare for registering `CLOUD CREDENTIALS`.
   
   ```bash
   source /opt/ccc-installation/ccf/csk/inputs/openrc.sh
   printf 'Auth URL: %s\n' "${OS_AUTH_URL}"
   printf 'Application Credential ID: %s\n' "${OS_APPLICATION_CREDENTIAL_ID}"
   printf 'Application Credential Secret: %s\n' "${OS_APPLICATION_CREDENTIAL_SECRET}"
+  ```
+
+  ```text
+  https://app-latest.ccf.ecscloud.iopscloud.cloudera.com/cloud-credentials/openstack
   ```
 
 - Open cloud-credentials page:
@@ -324,13 +330,10 @@ URL). Region: **`default`**.
   - Zone: `nova`
   - Volume Type: leave disabled unless a specific Cinder volume type is required
 - Leave **ADMIN CLOUD CREDENTIALS** unchecked, then click **ADD CLOUD CREDENTIALS**.
-- If you are unable to modify the Project, Region, or Public Network when adding cloud credentials via the CCF UI, please see 
-
-  ```text
-  https://app-latest.ccf.ecscloud.iopscloud.cloudera.com/cloud-credentials/openstack
-  ```
 
 ![](../../assets/images/awc/ccf004.png)
+
+- If you are unable to modify the Project, Region, or Public Network when adding cloud credentials via the CCF UI, please see [issue 3](https://fxu1024.github.io/docs/awc/ccf_installation/#issue-3-failed-to-verify-certificate-x509-certificate-signed-by-unknown-authority).
 
 
 ## 12. Access the Tekton dashboard
@@ -442,7 +445,7 @@ URL). Region: **`default`**.
   - `taikun-ca-bundle` did not originally include the Keystone certificate for CCC.
 
 - Solution
-  1. Create a Secret containing the CCC certificate and add the `trust-manager` label:
+  - Create a Secret containing the CCC certificate and add the `trust-manager` label:
 
   ```bash
   export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
@@ -454,7 +457,7 @@ URL). Region: **`default`**.
     kubectl apply -f -
   ```
 
-  2. trust-manager automatically updates the bundle; verification is performed as follows:
+  - trust-manager automatically updates the bundle; verification is performed as follows:
 
   ```bash
   kubectl -n taikun get configmap taikun-ca-bundle -o json |
@@ -471,7 +474,7 @@ URL). Region: **`default`**.
   /opt/ccc-installation/tls/ccc/ccc-wildcard.crt: OK
   ```
 
-  3. Perform a rolling restart of the clients and wait for the updates to complete:
+  - Perform a rolling restart of the clients and wait for the updates to complete:
 
   ```bash
   kubectl -n taikun rollout restart deployment/openstack-web-client
