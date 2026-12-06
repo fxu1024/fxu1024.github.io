@@ -519,7 +519,7 @@ URL). Region: **`default`**.
   ```
 
 - Solution
-  - 
+  - Configure Ingress to use an issuer already trusted by the bundle. The easiest approach is to use the existing `eksproxy-ca-issuer`, as its CA is already included in the trust store.
 
   ```bash
   for i in hub taikun-api taikun-console taikun-ui; do
