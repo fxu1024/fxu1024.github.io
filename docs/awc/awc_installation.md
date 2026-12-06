@@ -430,13 +430,13 @@ Name as `default`).
     --allowed-address ip-address=10.129.31.170,mac-address=fa:16:3e:0e:ac:37
   
   # Port feng-ccc2
-  openstack port set 0e680f62-5fcc-4a15-8ecb-d400b90533bc \
+  openstack port set d733a6bb-1dcf-4ddc-add7-b57a1bb155ac \
     --allowed-address ip-address=10.129.31.186,mac-address=fa:16:3e:0e:ac:37 \
     --allowed-address ip-address=10.129.30.149,mac-address=fa:16:3e:0e:ac:37 \
     --allowed-address ip-address=10.129.31.170,mac-address=fa:16:3e:0e:ac:37
 
   # Port feng-ccc3
-  openstack port set 0e680f62-5fcc-4a15-8ecb-d400b90533bc \
+  openstack port set 49525635-6b38-4e73-9a17-7a7748e98ff6 \
     --allowed-address ip-address=10.129.31.186,mac-address=fa:16:3e:0e:ac:37 \
     --allowed-address ip-address=10.129.30.149,mac-address=fa:16:3e:0e:ac:37 \
     --allowed-address ip-address=10.129.31.170,mac-address=fa:16:3e:0e:ac:37
