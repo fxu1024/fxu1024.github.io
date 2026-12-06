@@ -32,13 +32,11 @@ grand_parent: Anywhere Cloud
 |Anywhere Cloud|anywhere-cloud|container.repository.cloudera.com/cloudera-helm/awc-core/anywhere-cloud:1.0.0-b24|
 |Anywhere Cloud|Data Services Marketplace|container.repository.cloudera.com/cloudera/awc/marketplace:latest|
 
-- Create the [wildcard records](https://fxu1024.github.io/docs/awc/ccc_installation/#4-manually-create-ccc-dns-records) to covers all service hostnames.
+- Create the [wildcard records](https://fxu1024.github.io/docs/awc/ccf_installation/#5-manually-create-ccc-dns-entries) to covers all service hostnames.
 
-- [Self-signed wildcard certificates](https://fxu1024.github.io/docs/awc/ccc_installation/#15-pre-create-openstack-tls-secrets-during-the-flux-stage):
+- [Self-signed wildcard certificates](https://fxu1024.github.io/docs/awc/ccf_installation/#5-apply-customer-tls-secrets):
 
 |File|Path on CCC Node 1|
-|CCC certificate|/opt/ccc-installation/tls/ccc/ccc-wildcard.crt|
-|CCC private key|/opt/ccc-installation/tls/ccc/ccc-wildcard.key|
 |CCF certificate|/opt/ccc-installation/tls/ccf/ccf.ecscloud.iopscloud.cloudera.com.key|
 |CCF private key|/opt/ccc-installation/tls/ccf/ccf.ecscloud.iopscloud.cloudera.com.pem|
 
@@ -201,7 +199,7 @@ URL). Region: **`default`**.
   kubectl rollout status deployment -n traefik -l app.kubernetes.io/name=traefik --timeout=300s
   ```
 
-## 5. Manually create CCC DNS entries
+## 6. Manually create CCC DNS entries
 
   - Get the Traefik load balancer IP:
   
@@ -215,7 +213,7 @@ URL). Region: **`default`**.
   10.129.29.204
   ```
   
-  - Log in to the FreeIPA Server and add A records using the `ipa` command
+  - Log in to the FreeIPA Server and add A records using the `ipa` command.
   
   ```bash
   ssh centos@ip-10-129-80-140.iopscloud.cloudera.com
@@ -232,7 +230,7 @@ URL). Region: **`default`**.
   dig +short app-latest.ccf.ecscloud.iopscloud.cloudera.com A
   ```
 
-## 6. Verify application access
+## 7. Verify application access
 
 - Artifact Hub: [https://hub-latest.ccf.ecscloud.iopscloud.cloudera.com/](https://hub-latest.ccf.ecscloud.iopscloud.cloudera.com/)
 
@@ -241,31 +239,32 @@ URL). Region: **`default`**.
 
 
 
-## 7. Extract CCF application credentials
+## 8. Extract CCF application credentials
 
-```bash
-export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
-kubectl get helmrelease taikun-api -n taikun -o jsonpath='{.spec.values.conf.api.BootstrapConfig}' | jq .
-```
+- Obtain initial credentials:
 
-```text
-{
-  "Email": "changeme@taikun.poc",
-  "Enabled": true,
-  "OrganizationFullName": "changeme",
-  "OrganizationName": "changeme",
-  "Password": "Changeme123-",
-  "User": "changeme"
-}
-```
+  ```bash
+  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
+  kubectl get helmrelease taikun-api -n taikun -o jsonpath='{.spec.values.conf.api.BootstrapConfig}' | jq .
+  ```
+  
+  ```text
+  {
+    "Email": "changeme@taikun.poc",
+    "Enabled": true,
+    "OrganizationFullName": "changeme",
+    "OrganizationName": "changeme",
+    "Password": "Changeme123-",
+    "User": "changeme"
+  }
+  ```
 
 - When logging in at the CCF application URL:
 1. Enter the `OrganizationName` value in the **Domain Name** field.
 2. Click **Use email and password**. Do not use **Sign in with SSO**; SSO is not configured for the initial bootstrap login.
 3. Enter the `Email` and `Password` values from the bootstrap credentials.
 
-
-## 8. Rename the organization/domain
+## 9. Rename the organization/domain
 
 - Open organization details and set name to **`feng`**.
 
@@ -285,7 +284,7 @@ kubectl get helmrelease taikun-api -n taikun -o jsonpath='{.spec.values.conf.api
 
 - Log out and log back in. Use domain **`feng`** and the bootstrap email/password from step 7.
 
-## 9. Configure the global registry
+## 10. Configure the global registry
 
 - Add Cloudera registry `container.repository.cloudera.com` with credentials from `/opt/ccc-installation/creds/paywall.txt` (same username/password as in `bootstrap.env`). 
 
@@ -294,7 +293,7 @@ kubectl get helmrelease taikun-api -n taikun -o jsonpath='{.spec.values.conf.api
 - Site OCI registry for marketplace images (if required beyond Cloudera registry): `/opt/ccc-installation/creds/harbor.txt`.
 
 
-## 10. Add OpenStack cloud credentials in CCF
+## 11. Add OpenStack cloud credentials in CCF
 
 - Prepare for registering CLOUD CREDENTIALS
   
@@ -328,7 +327,7 @@ kubectl get helmrelease taikun-api -n taikun -o jsonpath='{.spec.values.conf.api
   ```
 
 
-## 11. Access the Tekton dashboard
+## 12. Access the Tekton dashboard
 
 - Extract credential from secret `tekton-dashboard-basic-auth-cred`.
 
