@@ -49,6 +49,7 @@ grand_parent: Anywhere Cloud
 - Add access profile `feng-awc`.
 
 | Field              | Value                    |
+| ----- | ----- |
 | Organization       | `feng`                   |
 | Name               | `feng-awc`               |
 | HTTP Proxy         | Leave empty               |
@@ -84,6 +85,7 @@ Name as `default`).
 - Import Repository `awc` as follows:
 
 | Name               | `awc`                                                                           |
+| ----- | ----- |
 | OCI Repository URL | `oci://container.repository.cloudera.com/cloudera-helm/awc-core/anywhere-cloud` |
 | Credentials        | Username and password from `/opt/ccc-installation/creds/paywall.txt` above      |
 
@@ -99,6 +101,7 @@ Name as `default`).
 - Add project `feng-awc` as follows:
 
 | Field              | Value                 |
+| ----- | ----- |
 | Name               | `feng-awc`           |
 | Organization       | `feng`               |
 | Cloud              | `OPENSTACK : feng`   |
@@ -141,6 +144,7 @@ Name as `default`).
 - Add Robot User `feng` as follows:
 
 | Field        | Value   |
+| ----- | ----- |
 | Name         | `feng` |
 | Organization | `feng` |
 
@@ -159,6 +163,7 @@ Name as `default`).
 - Fill in values from the CCF UI and the credentials document:
 
 | Secret key | Source |
+| ----- | ----- |
 | `TAIKUN_PROJECT_ID` | Project ID for **`feng-awc`** in the CCF UI |
 | `TAIKUN_ACCESS_KEY` | Robot user **`feng`** — credentials document |
 | `TAIKUN_SECRET_KEY` | Robot user **`feng`** — credentials document |
@@ -284,6 +289,7 @@ Name as `default`).
 - Configure the LDAP authentication.
 
 |Field | Value |
+| ----- | ----- |
 |Name|    feng-awc|
 |LDAP URL|ldaps://ip-10-129-80-140.iopscloud.cloudera.com:636|
 |LDAP Bind DN|uid=admin,cn=users,cn=accounts,dc=tiger,dc=com|
