@@ -14,6 +14,15 @@ grand_parent: Anywhere Cloud
 
 ---
 
+## 0. Layered Cloud Architecture: Kubernetes-Managed OpenStack with VM-Based Kubernetes Clusters
+
+- The architecture uses three Kubernetes layers to separate infrastructure services, cloud management, and application workloads.
+  - CDK infrastructure cluster: Runs on the CCC nodes and hosts OpenStack, Ceph, and supporting infrastructure services. OpenStack manages compute, networking, and storage resources; Nova uses QEMU and libvirt on the compute hosts to run virtual machines.
+  - CSK cloud services cluster: Runs on OpenStack VMs and hosts Cloudera Cloud Factory (CCF) and its supporting services. CCF provides a management interface for cloud resources and projects.
+  - AWC workload cluster: Also runs on OpenStack VMs and hosts the Anywhere Cloud Console, related platform services, and deployed workloads.
+- The clusters share the underlying CCC infrastructure but have distinct roles and lifecycle boundaries. OpenStack connects the VM-based clusters through separate tenant networks and provides external connectivity through Neutron routers and the provider network.
+- This design combines Kubernetes-based management of the infrastructure layer with VM isolation for the upper-layer Kubernetes clusters. The VMs are created by OpenStack and run as QEMU processes on compute hosts; they are not necessarily Kubernetes Pods.
+
 ## 1. Prerequisites
 
 - Get the paywall registry credential for accessing the following images. Save as /opt/ccc-installation/creds/paywall.txt.
@@ -41,8 +50,8 @@ grand_parent: Anywhere Cloud
 - Create the [wildcard records](https://fxu1024.github.io/docs/awc/ccc_installation/#4-manually-create-ccc-dns-records) to covers all service hostnames.
 
 - [VLAN requirements](https://fxu1024.github.io/docs/awc/ccc_installation/#3-update-the-hostname-and-configure-network-interface):
-  - The CCC infrastructure uses two upstream networks. SE_INTERNAL_NET (10.129.80.0/22) carries management, Ceph, and VXLAN tunnel traffic through ens3. COMPUTE_POOL_01_NET (10.129.28.0/22) provides external connectivity through ens8 and the OVS bridge br-ex. Both interfaces were observed with an MTU of 1500. Inside CCC OpenStack, this network is exposed as a flat provider network, external-net, which advertises an MTU of 9000.
-  - The CSK and AWC clusters run on OpenStack virtual machines connected to separate VXLAN tenant networks. Both use 192.168.101.0/24, but they are isolated networks with different VNIs: CSK uses VNI 940 and MTU 1450; AWC uses VNI 80 and MTU 8950. Each has its own HA router connecting it to the provider external network.
+  - Two upstream networks connect the CCC infrastructure. `SE_INTERNAL_NET` (`10.129.80.0/22`) carries management, Ceph, and VXLAN tunnel traffic through `ens3`. `COMPUTE_POOL_01_NET` (`10.129.28.0/22`) provides external connectivity through `ens8` and `br-ex`; CCC exposes it internally as the flat OpenStack `external-net`.
+  - CSK and AWC use separate OpenStack VXLAN tenant networks. Both use `192.168.101.0/24`, but they have different VNIs and separate HA routers.
 
 ![](../../assets/images/awc/ccc005.png)
 
