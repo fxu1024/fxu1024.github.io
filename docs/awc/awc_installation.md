@@ -61,6 +61,8 @@ grand_parent: Anywhere Cloud
 | Allowed Hosts      | Leave empty               |
 | Trusted Registries | Leave empty               |
 
+- If the page displays the error: "PredicateValidator: Forbidden name occurred.", please see [issue 1](https://fxu1024.github.io/docs/awc/awc_installation/#issue-1-predicatevalidator-forbidden-name-occurred).
+
 - Also update the **`default`** access profile with the same DNS addresses (keep
 Name as `default`).
 
@@ -197,6 +199,7 @@ Name as `default`).
 
 ![](../../assets/images/awc/awc007.png)
 
+
 ## 10. Bind catalog to project
 
 - Bind catalog **`awc`** to project **`feng-awc`**.
@@ -285,6 +288,8 @@ Name as `default`).
   ```
 
 ![](../../assets/images/awc/awc012.png)
+
+- If the AWC console fails to open, please see [issue 2](https://fxu1024.github.io/docs/awc/awc_installation/#issue-2-httpsconsoleawcecscloudiopscloudclouderacom-cannot-be-opened).
 
 - Configure the LDAP authentication.
 
