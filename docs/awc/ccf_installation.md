@@ -16,6 +16,7 @@ grand_parent: Anywhere Cloud
 
 ## 1. Prerequisites
 
+- Continue from the completed [CSK installation](https://fxu1024.github.io/docs/awc/csk_installation/).
 
 - Get the paywall registry credential for accessing the following images. Save as /opt/ccc-installation/creds/paywall.txt.
 
@@ -31,23 +32,7 @@ grand_parent: Anywhere Cloud
 |Anywhere Cloud|anywhere-cloud|container.repository.cloudera.com/cloudera-helm/awc-core/anywhere-cloud:1.0.0-b24|
 |Anywhere Cloud|Data Services Marketplace|container.repository.cloudera.com/cloudera/awc/marketplace:latest|
 
-
-
-- Provide at least [three virtual machines](https://fxu1024.github.io/docs/awc/ccc_installation/#2-launch-three-openstack-virtual-machines).
-
-|IP addresss |hostname |OS |description|Hardware Size|
-|10.129.80.140|ip-10-129-80-140.iopscloud.cloudera.com |Centos 8.4|FREEIPA Server|2 vcores, 8GB RAM, 40GB disk|
-|10.129.80.144|ip-10-129-80-144.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 1|32 vcores, 128GB RAM, 1TB disk|
-|10.129.80.145|ip-10-129-80-145.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 2|32 vcores, 128GB RAM, 1TB disk|
-|10.129.80.146|ip-10-129-80-146.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 3|32 vcores, 128GB RAM, 1TB disk|
-
 - Create the [wildcard records](https://fxu1024.github.io/docs/awc/ccc_installation/#4-manually-create-ccc-dns-records) to covers all service hostnames.
-
-- [VLAN requirements](https://fxu1024.github.io/docs/awc/ccc_installation/#3-update-the-hostname-and-configure-network-interface):
-
-|Network|CIDR|Gateway|MTU|Purpose|
-|SE_INTERNAL_NET|10.129.80.0/22|10.129.80.1|9000|management, tunnel_vlan ,ceph_vlan|
-|COMPUTE_POOL_01_NET|10.129.28.0/22|10.129.28.1|1500|provider_external_vlan|
 
 - [Self-signed wildcard certificates](https://fxu1024.github.io/docs/awc/ccc_installation/#15-pre-create-openstack-tls-secrets-during-the-flux-stage):
 
@@ -57,8 +42,303 @@ grand_parent: Anywhere Cloud
 |CCF certificate|/opt/ccc-installation/tls/ccf/ccf.ecscloud.iopscloud.cloudera.com.key|
 |CCF private key|/opt/ccc-installation/tls/ccf/ccf.ecscloud.iopscloud.cloudera.com.pem|
 
+## 2. Load CCF database backup credentials
+
+- Use access key, secret key, and bucket in `bootstrap.env`. CCF needs public
+hostname `rgw.ccc.ecscloud.iopscloud.cloudera.com` (not the internal RadosGW
+URL). Region: **`default`**.
+
+  ```bash
+  ls -l /opt/ccc-installation/credentials/ccf-s3-credentials.yaml
+  head -n 6 /opt/ccc-installation/credentials/ccf-s3-credentials.yaml
+  ```
+
+## 3. Create `bootstrap.env`
+
+- `bootstrap.env` provides environment variables for CCF installation.
+
+  ```bash
+  mkdir -p /opt/ccc-installation/ccf/ccf-lcm
+  cd /opt/ccc-installation/ccf/ccf-lcm
+  
+  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
+  DEFAULT_HOST_IP="$(kubectl get node feng-csk-control-plane-1 -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')"
+  echo "${DEFAULT_HOST_IP}/32"
+  ```
+  
+  ```bash
+  PAYWALL_CREDS=/opt/ccc-installation/creds/paywall.txt
+  CONTAINER_REGISTRY_USERNAME="$(sed -n '1p' "${PAYWALL_CREDS}")"
+  CONTAINER_REGISTRY_PASSWORD="$(sed -n '2p' "${PAYWALL_CREDS}")"
+  ```
+  
+  ```bash
+  CCF_S3_CREDENTIALS="/opt/ccc-installation/credentials/ccf-s3-credentials.yaml"
+  CCC_BASE_DOMAIN="ccc.ecscloud.iopscloud.cloudera.com"
+  CCF_BASE_HOST="ccf.ecscloud.iopscloud.cloudera.com"
+  mapfile -t _ccf_s3 < <(
+    python3 -c 'import yaml, pathlib, sys
+  d = yaml.safe_load(pathlib.Path(sys.argv[1]).read_text())
+  print(d["access_key"], d["secret_key"], d["bucket_name"], sep="\n")' \
+      "${CCF_S3_CREDENTIALS}"
+  )
+  S3_ACCESS_KEY="${_ccf_s3[0]}"
+  S3_SECRET_KEY="${_ccf_s3[1]}"
+  S3_BUCKET="${_ccf_s3[2]}"
+  S3_ENDPOINT="rgw.${CCC_BASE_DOMAIN}"
+  S3_REGION="default"
+  
+  cat >bootstrap.env <<EOF
+  FLUX_OCI_URL="oci://container.repository.cloudera.com/cloudera/taikun/flux-latest"
+  FLUX_OCI_TAG="1.0.0-b23"
+  DNS_PROVIDER="none"
+  REGISTRY_SERVER="container.repository.cloudera.com"
+  REGISTRY_USERNAME="${CONTAINER_REGISTRY_USERNAME}"
+  REGISTRY_PASSWORD="${CONTAINER_REGISTRY_PASSWORD}"
+  SECRET_S3_ACCESS_KEY="${S3_ACCESS_KEY}"
+  SECRET_S3_SECRET_KEY="${S3_SECRET_KEY}"
+  BASE_HOST="${CCF_BASE_HOST}"
+  CLUSTER_VAR_default_host="${DEFAULT_HOST_IP}/32"
+  CLUSTER_VAR_storage_class="block-storage"
+  CLUSTER_VAR_dns_server_first="10.129.80.140"
+  CLUSTER_VAR_dns_server_second="172.17.64.15"
+  CLUSTER_VAR_db_s3_backup_repo_endpoint="${S3_ENDPOINT}"
+  CLUSTER_VAR_db_s3_backup_repo_region="${S3_REGION}"
+  CLUSTER_VAR_db_s3_backup_repo_bucket="${S3_BUCKET}"
+  CLUSTER_VAR_taikun_ui_host="app-latest.ccf.ecscloud.iopscloud.cloudera.com"
+  CLUSTER_VAR_taikun_api_host="api-latest.ccf.ecscloud.iopscloud.cloudera.com"
+  CLUSTER_VAR_artifacthub_host="hub-latest.ccf.ecscloud.iopscloud.cloudera.com"
+  CLUSTER_VAR_grafana_host="grafana-latest.ccf.ecscloud.iopscloud.cloudera.com"
+  CLUSTER_VAR_prometheus_host="prometheus-latest.ccf.ecscloud.iopscloud.cloudera.com"
+  CLUSTER_VAR_taikun_eks_proxy_host="eks-proxy-latest.ccf.ecscloud.iopscloud.cloudera.com"
+  EMAIL_SENDER="smtp"
+  EMAIL_FROM="none"
+  SMTP_EMAIL_SERVER="none"
+  SMTP_EMAIL_PORT="587"
+  SMTP_EMAIL_USERNAME="none"
+  SMTP_EMAIL_PASS="none"
+  SMTP_EMAIL_SELECTOR="none"
+  SMTP_EMAIL_DOMAIN="none"
+  SMTP_EMAIL_PATH="none"
+  EOF
+  ```
+
+## 4. Run the CCF installer
+
+- Start a tmux session
+
+  ```bash
+  tmux new -s ccf-install
+  ```
+  
+  ```bash
+  cd /opt/ccc-installation/ccf/ccf-lcm
+  source bootstrap.env
+  
+  CCF_INSTALL_IMAGE="container.repository.cloudera.com/cloudera/ccf-install:1.0.0-b6"
+  CA_BUNDLE="/etc/ssl/certs/ca-certificates.crt"
+  
+  echo "${REGISTRY_PASSWORD}" | podman login container.repository.cloudera.com \
+    -u "${REGISTRY_USERNAME}" --password-stdin
+  
+  podman run -it --rm \
+    -v "$(pwd)":/config \
+    -v /opt/ccc-installation/ccf/ccf-kubeconfig.yaml:/root/.kube/config:ro \
+    -v "${CA_BUNDLE}:/etc/ssl/certs/ca-certificates.crt:ro" \
+    -e OS_CACERT=/etc/ssl/certs/ca-certificates.crt \
+    -e REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
+    --network host \
+    "${CCF_INSTALL_IMAGE}" \
+    --non-interactive \
+    --yes
+  ```
 
 
+## 5. Apply customer TLS secrets
+
+  - Run **after** the CCF installer finishes. One Sectigo cert covers all CCF ingress hostnames — create each TLS Secret from the same PEM files:
+  
+  ```bash
+  mkdir -p /opt/ccc-installation/tls/ccf
+  
+  openssl req -newkey rsa:4096 \
+    -nodes -sha256 -x509 -days 3650 \
+    -keyout /opt/ccc-installation/tls/ccf/ccf.ecscloud.iopscloud.cloudera.com.key \
+    -out /opt/ccc-installation/tls/ccf/ccf.ecscloud.iopscloud.cloudera.com.pem \
+    -subj "/CN=*.ccf.ecscloud.iopscloud.cloudera.com" \
+    -addext "subjectAltName=DNS:*.ccf.ecscloud.iopscloud.cloudera.com"
+  
+  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
+  CCF_CERT="/opt/ccc-installation/tls/ccf/ccf.ecscloud.iopscloud.cloudera.com.pem"
+  CCF_KEY="/opt/ccc-installation/tls/ccf/ccf.ecscloud.iopscloud.cloudera.com.key"
+  chmod 600 "${CCF_KEY}"
+  
+  kubectl wait --for=jsonpath='{.status.phase}'=Active namespace/taikun --timeout=600s
+  kubectl wait --for=jsonpath='{.status.phase}'=Active namespace/monitoring --timeout=600s
+  kubectl wait --for=jsonpath='{.status.phase}'=Active namespace/tekton-pipelines --timeout=600s
+  
+  SECRETS=(
+    "monitoring:grafana-general-tls"
+    "monitoring:prometheus-general-tls"
+    "taikun:artifacthub-taikun"
+    "taikun:tls-cert-taikun"
+    "taikun:tls-cert-taikun-ui"
+    "tekton-pipelines:tls-cert-tekton-dashboard"
+  )
+  
+  for entry in "${SECRETS[@]}"; do
+    ns="${entry%%:*}"
+    name="${entry#*:}"
+    echo "=== ${ns}/${name} ==="
+    kubectl create secret tls "${name}" \
+      --namespace "${ns}" \
+      --cert="${CCF_CERT}" \
+      --key="${CCF_KEY}" \
+      --dry-run=client -o yaml | kubectl apply -f -
+  done
+  
+  kubectl rollout restart deployment -n traefik -l app.kubernetes.io/name=traefik
+  kubectl rollout status deployment -n traefik -l app.kubernetes.io/name=traefik --timeout=300s
+  ```
+
+## 5. Manually create CCC DNS entries
+
+  - Get the Traefik load balancer IP:
+  
+  ```bash
+  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
+  TRAEFIK_LB_IP="$(kubectl get svc -n traefik traefik -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
+  echo "${TRAEFIK_LB_IP}"
+  ```
+  
+  ```text
+  10.129.29.204
+  ```
+  
+  - Log in to the FreeIPA Server and add A records using the `ipa` command
+  
+  ```bash
+  ssh centos@ip-10-129-80-140.iopscloud.cloudera.com
+  ```
+  
+  ```bash  
+  ipa dnszone-add ccf.ecscloud.iopscloud.cloudera.com
+  ipa dnsrecord-add ccf.ecscloud.iopscloud.cloudera.com. '*' --a-rec=10.129.29.204
+  ```
+
+  - Validate:
+
+  ```bash
+  dig +short app-latest.ccf.ecscloud.iopscloud.cloudera.com A
+  ```
+
+## 6. Verify application access
+
+- Artifact Hub: [https://hub-latest.ccf.ecscloud.iopscloud.cloudera.com/](https://hub-latest.ccf.ecscloud.iopscloud.cloudera.com/)
+
+
+- CCF application: [https://app-latest.ccf.ecscloud.iopscloud.cloudera.com/login](https://app-latest.ccf.ecscloud.iopscloud.cloudera.com/login)
+
+
+
+## 7. Extract CCF application credentials
+
+```bash
+export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
+kubectl get helmrelease taikun-api -n taikun -o jsonpath='{.spec.values.conf.api.BootstrapConfig}' | jq .
+```
+
+```text
+{
+  "Email": "changeme@taikun.poc",
+  "Enabled": true,
+  "OrganizationFullName": "changeme",
+  "OrganizationName": "changeme",
+  "Password": "Changeme123-",
+  "User": "changeme"
+}
+```
+
+- When logging in at the CCF application URL:
+1. Enter the `OrganizationName` value in the **Domain Name** field.
+2. Click **Use email and password**. Do not use **Sign in with SSO**; SSO is not configured for the initial bootstrap login.
+3. Enter the `Email` and `Password` values from the bootstrap credentials.
+
+
+## 8. Rename the organization/domain
+
+- Open organization details and set name to **`feng`**.
+
+- After logging in, open the organization details page:
+
+  ```text
+  https://app-latest.ccf.ecscloud.iopscloud.cloudera.com/domain-management/domain/1/organizations/1
+  ```
+
+- Click **Update** and update the organization name to:
+
+- Open domain details and set name to **`feng`**.
+
+  ```text
+  https://app-latest.ccf.ecscloud.iopscloud.cloudera.com/domain-management/domain/1
+  ```
+
+- Log out and log back in. Use domain **`feng`** and the bootstrap email/password from step 7.
+
+## 9. Configure the global registry
+
+- Add Cloudera registry `container.repository.cloudera.com` with credentials from `/opt/ccc-installation/creds/paywall.txt` (same username/password as in `bootstrap.env`). 
+
+- Activate the registry.
+
+- Site OCI registry for marketplace images (if required beyond Cloudera registry): `/opt/ccc-installation/creds/harbor.txt`.
+
+
+## 10. Add OpenStack cloud credentials in CCF
+
+- Prepare for registering CLOUD CREDENTIALS
+  
+  ```bash
+  source /opt/ccc-installation/ccf/csk/inputs/openrc.sh
+  printf 'Auth URL: %s\n' "${OS_AUTH_URL}"
+  printf 'Application Credential ID: %s\n' "${OS_APPLICATION_CREDENTIAL_ID}"
+  printf 'Application Credential Secret: %s\n' "${OS_APPLICATION_CREDENTIAL_SECRET}"
+  ```
+
+- Open cloud-credentials page:
+  - Cloud Name: `feng-openstack`
+  - Organization: `feng`
+  - Login Type: **Use application credentials**
+  - Application Credential ID: `OS_APPLICATION_CREDENTIAL_ID` from the command above
+  - Application Credential Secret: `OS_APPLICATION_CREDENTIAL_SECRET` from the command above
+  - Url: `OS_AUTH_URL` from the command above
+  - Continent: `us-no (North America)`
+  - Project: `cloudera`
+  - Region: `RegionOne`
+  - Public Network: `external-net`
+  - Load Balancer Provider: `Amphora`
+  - Shared Filesystem: `cephfsnativetype`
+  - Availability Zone: enable
+  - Zone: `nova`
+  - Volume Type: leave disabled unless a specific Cinder volume type is required
+- Leave **ADMIN CLOUD CREDENTIALS** unchecked, then click **ADD CLOUD CREDENTIALS**.
+
+  ```text
+  https://app-latest.ccf.ecscloud.iopscloud.cloudera.com/cloud-credentials/openstack
+  ```
+
+
+## 11. Access the Tekton dashboard
+
+- Extract credential from secret `tekton-dashboard-basic-auth-cred`.
+
+  ```bash
+  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
+  kubectl get secret tekton-dashboard-basic-auth-cred -n tekton -o json \
+    | jq -r '.data | to_entries[] | "\(.key): \(.value | @base64d)"'
+  ```
+
+- log in [https://tekton.ccf.ecscloud.iopscloud.cloudera.com](https://tekton.ccf.ecscloud.iopscloud.cloudera.com).
 
 
 

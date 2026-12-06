@@ -16,7 +16,7 @@ grand_parent: Anywhere Cloud
 
 ## 1. Prerequisites
 
-- continue from the completed [CCC installation](https://fxu1024.github.io/docs/awc/ccc_installation/).
+- Continue from the completed [CCC installation](https://fxu1024.github.io/docs/awc/ccc_installation/).
 
 - Get the paywall registry credential for accessing the following images. Save as /opt/ccc-installation/creds/paywall.txt.
 

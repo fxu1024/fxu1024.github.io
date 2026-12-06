@@ -191,8 +191,7 @@ grand_parent: Anywhere Cloud
   ipa dnsrecord-add ccc.ecscloud.iopscloud.cloudera.com. '*' --a-rec={10.129.80.144,10.129.80.145,10.129.80.146}
   ```
 
-- Wildcard covers all service hostnames (`keystone.ccc...`, `horizon.ccc...`, etc.). No
-separate **`A`** record is required for the apex `ccc.ecscloud.iopscloud.cloudera.com`.
+- Wildcard covers all service hostnames (`keystone.ccc...`, `horizon.ccc...`, etc.). No separate **`A`** record is required for the apex `ccc.ecscloud.iopscloud.cloudera.com`.
 
 
 ## 5. Enable Passwordless SSH
@@ -1126,6 +1125,6 @@ in a second terminal.
 - Solution
   - Configure the health probe to use `socket.gethostname()`, ensuring it matches the actual host identifier used by Nova Compute. Do not attempt a fix by modifying files inside the Pod; instead, update the Helm/GitOps values or the `nova-bin` ConfigMap template used to generate the `nova-compute` DaemonSet. 
   - For this specific deployment, however, removing `--use-fqdn` is a more direct and reliable approach.
-  - Please see [Set kernel sysctl settings on all nodes](https://fxu1024.github.io/docs/awc/ccc_installation/#7-set-kernel-sysctl-settings-on-all-nodes)
+  - Please see [rebuilding-nova-compute-pods](https://fxu1024.github.io/docs/awc/ccc_installation/#16-rebuilding-nova-compute-pods)
 
 
