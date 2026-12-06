@@ -32,7 +32,7 @@ grand_parent: Anywhere Cloud
 |Anywhere Cloud|anywhere-cloud|container.repository.cloudera.com/cloudera-helm/awc-core/anywhere-cloud:1.0.0-b24|
 |Anywhere Cloud|Data Services Marketplace|container.repository.cloudera.com/cloudera/awc/marketplace:latest|
 
-- Create the [wildcard records](https://fxu1024.github.io/docs/awc/ccf_installation/#5-manually-create-ccc-dns-entries) to covers all service hostnames.
+- Create the [wildcard records](https://fxu1024.github.io/docs/awc/ccf_installation/#6-manually-create-ccc-dns-entries) to covers all service hostnames.
 
 - [Self-signed wildcard certificates](https://fxu1024.github.io/docs/awc/ccf_installation/#5-apply-customer-tls-secrets):
 
@@ -230,13 +230,19 @@ URL). Region: **`default`**.
   dig +short app-latest.ccf.ecscloud.iopscloud.cloudera.com A
   ```
 
+  ```text
+  10.129.29.204
+  ```
+
 ## 7. Verify application access
 
 - Artifact Hub: [https://hub-latest.ccf.ecscloud.iopscloud.cloudera.com/](https://hub-latest.ccf.ecscloud.iopscloud.cloudera.com/)
 
+![](../../assets/images/awc/ccf001.png)
 
 - CCF application: [https://app-latest.ccf.ecscloud.iopscloud.cloudera.com/login](https://app-latest.ccf.ecscloud.iopscloud.cloudera.com/login)
 
+![](../../assets/images/awc/ccf002.png)
 
 
 ## 8. Extract CCF application credentials
@@ -266,15 +272,12 @@ URL). Region: **`default`**.
 
 ## 9. Rename the organization/domain
 
-- Open organization details and set name to **`feng`**.
-
 - After logging in, open the organization details page:
 
   ```text
   https://app-latest.ccf.ecscloud.iopscloud.cloudera.com/domain-management/domain/1/organizations/1
   ```
-
-- Click **Update** and update the organization name to:
+- Open organization details. Click **Update** and update the organization name to: **`feng`**.
 
 - Open domain details and set name to **`feng`**.
 
@@ -282,7 +285,7 @@ URL). Region: **`default`**.
   https://app-latest.ccf.ecscloud.iopscloud.cloudera.com/domain-management/domain/1
   ```
 
-- Log out and log back in. Use domain **`feng`** and the bootstrap email/password from step 7.
+- Log out and log back in. Use domain **`feng`** and the bootstrap email/password from the beginning.
 
 ## 10. Configure the global registry
 
@@ -290,7 +293,7 @@ URL). Region: **`default`**.
 
 - Activate the registry.
 
-- Site OCI registry for marketplace images (if required beyond Cloudera registry): `/opt/ccc-installation/creds/harbor.txt`.
+![](../../assets/images/awc/ccf003.png)
 
 
 ## 11. Add OpenStack cloud credentials in CCF
@@ -321,10 +324,13 @@ URL). Region: **`default`**.
   - Zone: `nova`
   - Volume Type: leave disabled unless a specific Cinder volume type is required
 - Leave **ADMIN CLOUD CREDENTIALS** unchecked, then click **ADD CLOUD CREDENTIALS**.
+- If you are unable to modify the Project, Region, or Public Network when adding cloud credentials via the CCF UI, please see 
 
   ```text
   https://app-latest.ccf.ecscloud.iopscloud.cloudera.com/cloud-credentials/openstack
   ```
+
+![](../../assets/images/awc/ccf004.png)
 
 
 ## 12. Access the Tekton dashboard
@@ -339,5 +345,135 @@ URL). Region: **`default`**.
 
 - log in [https://tekton.ccf.ecscloud.iopscloud.cloudera.com](https://tekton.ccf.ecscloud.iopscloud.cloudera.com).
 
+![](../../assets/images/awc/ccf005.png)
 
 
+## Troubleshooting Reference
+
+### issue 1. Vault itself is in a "sealed" state
+
+- Errors
+  - The containers in all three Vault pods are running, but **Vault itself is in a "sealed" state**; consequently, the readiness probes fail, showing `0/1 Running`.
+
+- Root Cause
+  - This indicates that Vault is **already initialized** and currently uses the manual Shamir unseal process; you will need any 3 of the 5 originally generated unseal keys to unseal each instance.
+
+  ```bash
+  kubectl -n taikun exec taikun-vault-0 -- vault status
+  ```
+
+  ```text
+  Seal Type       shamir
+  Initialized     true
+  Sealed          true
+  Total Shares    5
+  Threshold       3
+  Unseal Progress 0/3
+  Storage Type    raft
+  ```
+
+- Solution
+  - Check `/opt/ccc-installation/ccf/ccf-lcm/.secrets-vault-init.json` to retrieve the `unseal_keys_b64`.
+
+  ```bash
+  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
+  
+  # Execute the following 3 times for each Pod, providing a different unseal key each time.
+  kubectl -n taikun exec -it taikun-vault-0 -- vault operator unseal
+  kubectl -n taikun exec -it taikun-vault-1 -- vault operator unseal
+  kubectl -n taikun exec -it taikun-vault-2 -- vault operator unseal
+  ```
+
+### issue 2. HTTP access denied: user 'taikun' - invalid credentials
+
+- Errors
+  - RabbitMQ has started on `rabbitmq-0`, but the readiness probe is receiving an HTTP 401 error when accessing the management API. The RabbitMQ logs provide further clarification:
+
+  ```text  
+  HTTP access denied: user 'taikun' - invalid credentials
+  ```
+- Root Cause
+  - The node hosting CoreDNS uses two upstream DNS servers: 10.129.80.140, which can resolve internal Nova domain names, and 172.17.64.15, which returns NXDOMAIN.
+
+- Solution
+  - First, back up the current CoreDNS ConfigMap, then update the `Corefile` using `kubectl patch`.
+
+  ```bash
+  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
+  
+  kubectl -n kube-system get configmap coredns -o yaml \
+    > /tmp/csk-coredns-before-20261202.yaml
+  
+  kubectl -n kube-system patch configmap coredns --type=merge -p '{
+    "data": {
+      "Corefile": "ccc.ecscloud.iopscloud.cloudera.com:53 {\n    errors\n    cache 30\n    forward . 10.129.80.140\n}\n.:53 {\n    errors\n    health {\n        lameduck 10s\n      }\n    ready\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\n        pods insecure\n        fallthrough in-addr.arpa ip6.arpa\n        ttl 30\n    }\n      prometheus 0.0.0.0:9153\n    forward . /etc/resolv.conf\n    cache 30\n    loop\n    reload\n    loadbalance\n}"
+    }
+  }'
+  ```
+  
+  The following passage has been added at the beginning:
+  
+  ```text
+  ccc.ecscloud.iopscloud.cloudera.com:53 {
+      errors
+      cache 30
+      forward . 10.129.80.140
+  }
+  ```
+
+### issue 3. failed to verify certificate: x509: certificate signed by unknown authority
+
+- Errors
+  - When `taikun-api` calls Keystone to obtain an authentication token, it does not trust Keystone’s self-signed certificate. Consequently, CCF is unable to retrieve OpenStack projects and regions, rendering the corresponding drop-down menus on the CCF UI non-functional.
+
+  ```bash
+  kubectl -n taikun logs \
+    -l app=taikun-api \
+    --since=3h \
+    --max-log-requests=10 |
+    grep -E 'OpenStack API error|certificate signed by unknown authority'
+  ```
+
+  ```text
+  [03:21:32 ERR] OpenStack API error: Post "https://keystone.ccc.ecscloud.iopscloud.cloudera.com/v3/auth/tokens": tls: failed to verify certificate: x509: certificate signed by unknown authority
+  ```
+
+- Root Cause
+  - `taikun-ca-bundle` did not originally include the Keystone certificate for CCC.
+
+- Solution
+  1. Create a Secret containing the CCC certificate and add the `trust-manager` label:
+
+  ```bash
+  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
+  
+  kubectl -n cert-manager create secret generic ccc-keystone-ca-bundle \
+    --from-file=tls.crt=/opt/ccc-installation/tls/ccc/ccc-wildcard.crt \
+    --dry-run=client -o json |
+    jq '.metadata.labels={"ccf.cloudera.com/ca-bundle":"true"}' |
+    kubectl apply -f -
+  ```
+
+  2. trust-manager automatically updates the bundle; verification is performed as follows:
+
+  ```bash
+  kubectl -n taikun get configmap taikun-ca-bundle -o json |
+    jq -j '.data["ca-certificates.crt"]' |
+    openssl verify \
+      -no-CApath \
+      -no-CAstore \
+      -CAfile /dev/stdin \
+      -verify_hostname keystone.ccc.ecscloud.iopscloud.cloudera.com \
+      /opt/ccc-installation/tls/ccc/ccc-wildcard.crt
+  ```
+  
+  ```text
+  /opt/ccc-installation/tls/ccc/ccc-wildcard.crt: OK
+  ```
+
+  3. Perform a rolling restart of the clients and wait for the updates to complete:
+
+  ```bash
+  kubectl -n taikun rollout restart deployment/openstack-web-client
+  kubectl -n taikun rollout status deployment/openstack-web-client --timeout=120s
+  ```
