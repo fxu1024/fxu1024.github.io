@@ -16,15 +16,22 @@ grand_parent: Anywhere Cloud
 
 ## 1. Prerequisites
 
+
 - Get the paywall registry credential for accessing the following images. Save as /opt/ccc-installation/creds/paywall.txt.
 
 |Category|Item|Registry|
-|Cloudera Cloud Core|ccc-lcm|container.repository.cloudera.com/awc/cloudera/ccc-lcm:1.1.0-b50|
-|Cloudera Cloud Core|flux|container.repository.cloudera.com/awc/cloudera/ccc-flux-manifest:2.0.0-b.135|
-|Cloudera Cloud Factory|ccf-install|container.repository.cloudera.com/cloudera/ccf-install:2.0.0-b.25|
-|Cloudera Cloud Factory|ccf|container.repository.cloudera.com/awc/cloudera/taikun/ccf:2.0.0-b.344|
-|Anywhere Cloud|anywhere-cloud|container.repository.cloudera.com/awc/cloudera-helm/awc-core/anywhere-cloud:2.0.0-b.421|
-|Anywhere Cloud|Data Services Marketplace|container.repository.cloudera.com/awc/cloudera/awc-marketplace|
+|Cloudera Cloud Core|ccc-lcm|container.repository.cloudera.com/ccc-lcm/ccc-lcm:1.1.0-b50|
+|Cloudera Service for Kubernetes|openstack-cloud-controller-manager|container.repository.cloudera.com/cloudera-thirdparty-helm/openstack-cloud-controller-manager:2.34.0|
+|Cloudera Service for Kubernetes|cinder-csi-plugin|container.repository.cloudera.com/cloudera-thirdparty-helm/openstack-cinder-csi:2.34.0|
+|Cloudera Service for Kubernetes|kubelet-csr-approver|container.repository.cloudera.com/cloudera-thirdparty-helm/kubelet-csr-approver:1.2.14|
+|Cloudera Service for Kubernetes|metrics-server|container.repository.cloudera.com/cloudera-thirdparty-helm/metrics-server:3.13.0|
+|Cloudera Service for Kubernetes|csk-install|container.repository.cloudera.com/cloudera/taikun-csk-cluster-manager:1.0.0-b4|
+|Cloudera Cloud Factory|flux|container.repository.cloudera.com/cloudera/taikun/flux-latest:1.0.0-b23|
+|Cloudera Cloud Factory|ccf-install|container.repository.cloudera.com/cloudera/ccf-install:1.0.0-b6|
+|Anywhere Cloud|anywhere-cloud|container.repository.cloudera.com/cloudera-helm/awc-core/anywhere-cloud:1.0.0-b24|
+|Anywhere Cloud|Data Services Marketplace|container.repository.cloudera.com/cloudera/awc/marketplace:latest|
+
+
 
 - Provide at least [three virtual machines](https://fxu1024.github.io/docs/awc/ccc_installation/#2-launch-three-openstack-virtual-machines).
 

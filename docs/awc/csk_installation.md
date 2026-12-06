@@ -16,6 +16,8 @@ grand_parent: Anywhere Cloud
 
 ## 1. Prerequisites
 
+- continue from the completed [CCC installation](https://fxu1024.github.io/docs/awc/ccc_installation/).
+
 - Get the paywall registry credential for accessing the following images. Save as /opt/ccc-installation/creds/paywall.txt.
 
 |Category|Item|Registry|
@@ -23,7 +25,7 @@ grand_parent: Anywhere Cloud
 |Cloudera Service for Kubernetes|openstack-cloud-controller-manager|container.repository.cloudera.com/cloudera-thirdparty-helm/openstack-cloud-controller-manager:2.34.0|
 |Cloudera Service for Kubernetes|cinder-csi-plugin|container.repository.cloudera.com/cloudera-thirdparty-helm/openstack-cinder-csi:2.34.0|
 |Cloudera Service for Kubernetes|kubelet-csr-approver|container.repository.cloudera.com/cloudera-thirdparty-helm/kubelet-csr-approver:1.2.14|
-|Cloudera Service for Kubernetes|metrics-server|container.repository.cloudera.com/container.repository.cloudera.com/cloudera-thirdparty-helm/metrics-server:3.13.0|
+|Cloudera Service for Kubernetes|metrics-server|container.repository.cloudera.com/cloudera-thirdparty-helm/metrics-server:3.13.0|
 |Cloudera Service for Kubernetes|csk-install|container.repository.cloudera.com/cloudera/taikun-csk-cluster-manager:1.0.0-b4|
 |Cloudera Cloud Factory|flux|container.repository.cloudera.com/cloudera/taikun/flux-latest:1.0.0-b23|
 |Cloudera Cloud Factory|ccf-install|container.repository.cloudera.com/cloudera/ccf-install:1.0.0-b6|
@@ -176,22 +178,22 @@ grand_parent: Anywhere Cloud
   nodes:
     - name: control-plane-1
       role: controlplane_one
-      flavor: c04m08
+      flavor: c08m08
     - name: control-plane-2
       role: controlplane
-      flavor: c04m08
+      flavor: c08m08
     - name: control-plane-3
       role: controlplane
-      flavor: c04m08
+      flavor: c08m08
     - name: worker-1
       role: worker
-      flavor: c04m08
+      flavor: c08m16
     - name: worker-2
       role: worker
-      flavor: c04m08
+      flavor: c08m16
     - name: worker-3
       role: worker
-      flavor: c04m08
+      flavor: c08m16
   oci:
     registry: container.repository.cloudera.com
     repo_prefix: cloudera/taikun/csk-downloader
@@ -439,6 +441,12 @@ grand_parent: Anywhere Cloud
   kubectl get secret cloud-config -n kube-system
   ```
 
+## 8. Open the OpenStack Dashboard (Horizon)
+
+- Confirm that the 6 instances are already active.
+
+![](../../assets/images/awc/csk001.png)
+
 
 ## Troubleshooting Reference
 
@@ -466,9 +474,9 @@ grand_parent: Anywhere Cloud
   ```
 
 - Root Cause
-  - The `c04m08` flavor requires `hw:mem_page_size='1GB'`, but node `feng-ccc1` has no 1 GiB HugePages available and therefore cannot satisfy this requirement.
+  - The flavor requires `hw:mem_page_size='1GB'`, but node `feng-ccc1` has no 1 GiB HugePages available and therefore cannot satisfy this requirement.
 
 - Solution
   - Remove property `hw:mem_page_size` for all flavors.
-  - Please see [Prepare the CSK cluster configuration](https://fxu1024.github.io/docs/awc/ccc_installation/#15-pre-create-openstack-tls-secrets-during-the-flux-stage)
+  - Please see [Prepare the CSK cluster configuration](https://fxu1024.github.io/docs/awc/csk_installation/#5-prepare-the-csk-cluster-configuration)
 

@@ -23,7 +23,7 @@ grand_parent: Anywhere Cloud
 |Cloudera Service for Kubernetes|openstack-cloud-controller-manager|container.repository.cloudera.com/cloudera-thirdparty-helm/openstack-cloud-controller-manager:2.34.0|
 |Cloudera Service for Kubernetes|cinder-csi-plugin|container.repository.cloudera.com/cloudera-thirdparty-helm/openstack-cinder-csi:2.34.0|
 |Cloudera Service for Kubernetes|kubelet-csr-approver|container.repository.cloudera.com/cloudera-thirdparty-helm/kubelet-csr-approver:1.2.14|
-|Cloudera Service for Kubernetes|metrics-server|container.repository.cloudera.com/container.repository.cloudera.com/cloudera-thirdparty-helm/metrics-server:3.13.0|
+|Cloudera Service for Kubernetes|metrics-server|container.repository.cloudera.com/cloudera-thirdparty-helm/metrics-server:3.13.0|
 |Cloudera Service for Kubernetes|csk-install|container.repository.cloudera.com/cloudera/taikun-csk-cluster-manager:1.0.0-b4|
 |Cloudera Cloud Factory|flux|container.repository.cloudera.com/cloudera/taikun/flux-latest:1.0.0-b23|
 |Cloudera Cloud Factory|ccf-install|container.repository.cloudera.com/cloudera/ccf-install:1.0.0-b6|
@@ -1090,5 +1090,42 @@ in a second terminal.
   - Please see [Set kernel sysctl settings on all nodes](https://fxu1024.github.io/docs/awc/ccc_installation/#7-set-kernel-sysctl-settings-on-all-nodes)
 
 
+### issue 3. pod nova-compute is running but not healthy
+
+- Errors
+
+  ```text
+  socket.gethostname()
+  = ip-10-129-80-144.iopscloud.cloudera.com
+  
+  socket.getfqdn()
+  = 10-129-80-144.ceph-mon.rook-ceph.svc.cluster.local
+  ```
+  
+  - However, the startup probe of pod nova-compute enforces the use of:
+  
+  ```text
+  --use-fqdn
+  ```
+  
+  - Consequently, the script sends RPC requests to:
+  
+  ```text
+  topic=compute
+  server=10-129-80-144.ceph-mon.rook-ceph.svc.cluster.local
+  ```
+  
+  - Meanwhile, Nova Compute typically registers its RPC queue using its hostname—most likely:
+  
+  ```text
+  compute.ip-10-129-80-144.iopscloud.cloudera.com
+  ```
+  
+  - When these do not match, the probe sends a `ping` to a queue that either does not exist or has no consumer, resulting in a timeout after 60 seconds.
+  
+- Solution
+  - Configure the health probe to use `socket.gethostname()`, ensuring it matches the actual host identifier used by Nova Compute. Do not attempt a fix by modifying files inside the Pod; instead, update the Helm/GitOps values or the `nova-bin` ConfigMap template used to generate the `nova-compute` DaemonSet. 
+  - For this specific deployment, however, removing `--use-fqdn` is a more direct and reliable approach.
+  - Please see [Set kernel sysctl settings on all nodes](https://fxu1024.github.io/docs/awc/ccc_installation/#7-set-kernel-sysctl-settings-on-all-nodes)
 
 
