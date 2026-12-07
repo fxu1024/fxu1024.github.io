@@ -834,7 +834,7 @@ in a second terminal.
   kubectl -n openstack annotate helmrelease nova \
   reconcile.fluxcd.io/requestedAt="$(date -Iseconds)" \
   --overwrite
-  ```bash
+  ```
 
 - Check if the Helm Controller has processed this new generation:
 
