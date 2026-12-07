@@ -498,7 +498,6 @@ URL). Region: **`default`**.
   - The current `cpu_models` for Nova Compute need to be changed to `Haswell-noTSX-IBRS`.
 
 - Solution
-  - Check `/opt/ccc-installation/ccf/ccf-lcm/.secrets-vault-init.json` to retrieve the `unseal_keys_b64`.
   - Please see [rebuilding-nova-compute-pods](https://fxu1024.github.io/docs/awc/ccc_installation/#16-rebuilding-nova-compute-pods).
 
 
