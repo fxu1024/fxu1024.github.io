@@ -32,6 +32,8 @@ grand_parent: Anywhere Cloud
 |Anywhere Cloud|anywhere-cloud|container.repository.cloudera.com/cloudera-helm/awc-core/anywhere-cloud:1.0.0-b24|
 |Anywhere Cloud|Data Services Marketplace|container.repository.cloudera.com/cloudera/awc/marketplace:latest|
 
+- Create the [wildcard records](https://fxu1024.github.io/docs/awc/awc_installation/#14-create-awc-dns-records-manually) to covers all service hostnames.
+
 ## 2. Create the access profile
 
 - After logging in CCF UI, open the `Access Profiles` page:
