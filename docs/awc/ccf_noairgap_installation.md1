@@ -1,0 +1,1271 @@
+---
+layout: default
+title: Deploying Cloudera Cloud Factory on Platform9 in non-air-gapped environments
+nav_order: 6
+parent: Deployment
+grand_parent: Anywhere Cloud
+---
+
+# Deploying Cloudera Cloud Factory on Platform9 in non-air-gapped environments
+{: .no_toc }
+
+- TOC
+{:toc}
+
+---
+
+## 1. Prerequisites
+
+- Continue from the completed [CSK installation](https://fxu1024.github.io/docs/awc/csk_installation/).
+
+- Get the paywall registry credential for accessing the following images. Save as /opt/ccc-installation/creds/paywall.txt.
+
+|Category|Item|Registry|
+|Cloudera Cloud Core|ccc-lcm|container.repository.cloudera.com/ccc-lcm/ccc-lcm:1.1.0-b50|
+|Cloudera Service for Kubernetes|openstack-cloud-controller-manager|container.repository.cloudera.com/cloudera-thirdparty-helm/openstack-cloud-controller-manager:2.34.0|
+|Cloudera Service for Kubernetes|cinder-csi-plugin|container.repository.cloudera.com/cloudera-thirdparty-helm/openstack-cinder-csi:2.34.0|
+|Cloudera Service for Kubernetes|kubelet-csr-approver|container.repository.cloudera.com/cloudera-thirdparty-helm/kubelet-csr-approver:1.2.14|
+|Cloudera Service for Kubernetes|metrics-server|container.repository.cloudera.com/cloudera-thirdparty-helm/metrics-server:3.13.0|
+|Cloudera Service for Kubernetes|csk-install|container.repository.cloudera.com/cloudera/taikun-csk-cluster-manager:1.0.0-b4|
+|Cloudera Cloud Factory|flux|container.repository.cloudera.com/cloudera/taikun/flux-latest:1.0.0-b23|
+|Cloudera Cloud Factory|ccf-install|container.repository.cloudera.com/cloudera/ccf-install:1.0.0-b6|
+|Anywhere Cloud|anywhere-cloud|container.repository.cloudera.com/cloudera-helm/awc-core/anywhere-cloud:1.0.0-b24|
+|Anywhere Cloud|Data Services Marketplace|container.repository.cloudera.com/cloudera/awc/marketplace:latest|
+
+- Create the [wildcard records](https://fxu1024.github.io/docs/awc/ccf_installation/#6-manually-create-ccc-dns-entries) to covers all service hostnames.
+
+- [Self-signed wildcard certificates](https://fxu1024.github.io/docs/awc/ccf_installation/#5-apply-customer-tls-secrets):
+
+|File|Path on CCC Node 1|
+|CCF certificate|/opt/ccc-installation/tls/ccf/ccf.ecscloud.iopscloud.cloudera.com.key|
+|CCF private key|/opt/ccc-installation/tls/ccf/ccf.ecscloud.iopscloud.cloudera.com.pem|
+
+
+## 1.  
+
+### 1.1 创建镜像导入配置
+
+在安装节点执行：
+
+```bash
+sudo tee /opt/ccc-installation/config/ccf-ubuntu-image.yaml >/dev/null <<'EOF'
+ccf_images:
+  - name: ccf-ubuntu-26.04
+    source: container.repository.cloudera.com/awc/cloudera_thirdparty/cloud-images/ubuntu:ubuntu-26.04-server-cloudimg-amd64
+    credentials_env: LCM_SECRET_CCF_IMAGE_REGISTRY
+    disk_format: qcow2
+    visibility: public
+    image_tags:
+      - ccf
+      - ubuntu26.04
+    image_properties:
+      os_distro: ubuntu
+      hw_firmware_type: uefi
+EOF
+```
+
+
+### 1.2 单独运行 `ccf_resources`
+
+使用之前运行成功的配置和 CA 信任方式：
+
+```bash
+PAYWALL_CREDS=/opt/ccc-installation/creds/paywall.txt
+HARBOR_CREDS=/opt/ccc-installation/creds/harbor.txt
+REGISTRY_USER="$(sed -n '1p' "${PAYWALL_CREDS}")"
+REGISTRY_TOKEN="$(sed -n '2p' "${PAYWALL_CREDS}")"
+export LCM_SECRET_OCI_REGISTRY_TOKEN="${REGISTRY_TOKEN}"
+export LCM_SECRET_OCI_SITE_REGISTRY_TOKEN="$(sed -n '2p' "${HARBOR_CREDS}")"
+export LCM_SECRET_CCF_IMAGE_REGISTRY="${REGISTRY_USER}:${REGISTRY_TOKEN}"
+export IMAGE='container.repository.cloudera.com/awc/cloudera/ccc-lcm:2.0.0-b.60'
+
+cd /opt/ccc-installation
+podman run --rm --name ccc-lcm --network host \
+  -v /opt/ccc-installation:/opt/ccc-lcm \
+  -v /root/.ssh:/root/.ssh:ro \
+  -v /etc/ssl/certs:/etc/ssl/certs:ro \
+  -e SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+  -e REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
+  -e OS_CACERT=/etc/ssl/certs/ca-certificates.crt \
+  -e LCM_SECRET_OCI_REGISTRY_TOKEN \
+  -e LCM_SECRET_OCI_SITE_REGISTRY_TOKEN \
+  -e LCM_SECRET_CCF_IMAGE_REGISTRY \
+  "$IMAGE" \
+  --site-id feng-ccc \
+  --config config/inventory.yaml \
+  --config config/site.yaml \
+  --config config/ccf-ubuntu-image.yaml \
+  --profile-mode merge \
+  --stages ccf_resources \
+  --log-file ccf-ubuntu-image-import.log \
+  --unattended
+```
+
+可以在另一个终端查看日志：
+
+```bash
+tail -f /opt/ccc-installation/logs/ccf-ubuntu-image-import.log
+```
+
+### 1.3 验证 Glance 镜像
+
+```bash
+/opt/ccc-installation/openstack-cli-admin image list --name ccf-ubuntu-26.04
+```
+
+取得镜像 ID 后：
+
+```bash
+/opt/ccc-installation/openstack-cli-admin image show d69e8b8a-06bf-4e82-a0bc-c239d261fd90
+```
+
+确认至少满足：
+
+- `status` 为 `active`；
+- `disk_format` 为 `qcow2`；
+- 可见性和 `ccf`、`ubuntu26.04` 标签符合预期。
+
+
+## 2.  
+
+- Check whether external-net and external-subnet exist:
+
+/opt/ccc-installation/openstack-cli-admin network list --external
+/opt/ccc-installation/openstack-cli-admin network show external-net -f yaml
+/opt/ccc-installation/openstack-cli-admin subnet list --network external-net
+
+- If it does not exist, you need to create it manually.
+
+/opt/ccc-installation/openstack-cli-admin network create external-net \
+  --external --share \
+  --provider-network-type flat \
+  --provider-physical-network provider
+  
+/opt/ccc-installation/openstack-cli-admin subnet create external-subnet \
+  --network external-net \
+  --subnet-range 10.129.80.0/22 \
+  --gateway 10.129.80.1 \
+  --allocation-pool start=10.129.80.10,end=10.129.83.250 \
+  --no-dhcp
+
+
+- Remove property hw:mem_page_size for all flavors.
+
+OS=/opt/ccc-installation/openstack-cli-admin
+
+"$OS" flavor list --all -f value -c ID |
+while read -r id; do
+  props=$("$OS" flavor show "$id" -f json -c properties) || {
+    echo "Failed to inspect flavor: $id" >&2
+    continue
+  }
+
+  if echo "$props" | jq -e '.properties | has("hw:mem_page_size")' >/dev/null; then
+    echo "Removing hw:mem_page_size from flavor: $id"
+    "$OS" flavor unset --property hw:mem_page_size "$id" ||
+      echo "Failed to update flavor: $id" >&2
+  fi
+done
+
+
+## 2. Load CCF database backup credentials
+
+- Use access key, secret key, and bucket in `bootstrap.env`. CCF needs public
+hostname `rgw.ccc.ecscloud.iopscloud.cloudera.com` (not the internal RadosGW
+URL). Region: **`default`**.
+
+  ```bash
+  ls -l /opt/ccc-installation/credentials/ccf-s3-credentials.yaml
+  head -n 6 /opt/ccc-installation/credentials/ccf-s3-credentials.yaml
+  ```
+
+## 3. Create `openstack.rc`
+
+- Cloud credentials must never be stored in bootstrap.env. Put the provider's standard credential variables in a separate file in the configuration directory and point INFRA_CLOUD_CREDENTIALS_FILE at it. 
+
+```bash
+mkdir -p /opt/ccc-installation/ccf/ccf-lcm
+cd /opt/ccc-installation/ccf/ccf-lcm
+
+CCF_APP_CREDENTIALS="/opt/ccc-installation/credentials/ccf-app-credentials.yaml"
+test -f "${CCF_APP_CREDENTIALS}" || {
+  echo "Missing ${CCF_APP_CREDENTIALS}. Complete the CCC CCF resources stage first." >&2
+  exit 1
+}
+
+mapfile -t _ccf_app_cred < <(
+  python3 -c 'import yaml, pathlib, sys
+d = yaml.safe_load(pathlib.Path(sys.argv[1]).read_text())
+print(d["application_credential_id"], d["application_credential_secret"], d["auth_url"], sep="\n")' \
+    "${CCF_APP_CREDENTIALS}"
+)
+APP_CRED_ID="${_ccf_app_cred[0]}"
+APP_CRED_SECRET="${_ccf_app_cred[1]}"
+AUTH_URL="${_ccf_app_cred[2]}"
+
+cat >openstack.rc <<EOF
+export OS_AUTH_TYPE=v3applicationcredential
+export OS_AUTH_URL="${AUTH_URL}"
+export OS_IDENTITY_API_VERSION=3
+export OS_REGION_NAME=RegionOne
+export OS_INTERFACE=public
+export OS_APPLICATION_CREDENTIAL_ID="${APP_CRED_ID}"
+export OS_APPLICATION_CREDENTIAL_SECRET="${APP_CRED_SECRET}"
+export OS_CACERT=/etc/ssl/certs/ca-certificates.crt
+EOF
+
+chmod 0644 openstack.rc
+
+cat >/opt/ccc-installation/ccf/openstack-cli-feng-ccf <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+exec /opt/ccc-installation/openstack-cli-with-rc /opt/ccc-installation/ccf/ccf-lcm/openstack.rc "$@"
+EOF
+
+chmod 0755 /opt/ccc-installation/ccf/openstack-cli-feng-ccf
+OPENSTACK_CCF_CLI="/opt/ccc-installation/ccf/openstack-cli-feng-ccf"
+OPENSTACK_ADMIN_CLI="/opt/ccc-installation/openstack-cli-admin"
+
+"${OPENSTACK_CCF_CLI}" token issue
+
+CCF_TOKEN_PROJECT_ID="$("${OPENSTACK_CCF_CLI}" token issue -f json | jq -r '.project_id')"
+CLOUDERA_PROJECT_ID="$("${OPENSTACK_ADMIN_CLI}" project show cloudera -f value -c id)"
+
+test "${CCF_TOKEN_PROJECT_ID}" = "${CLOUDERA_PROJECT_ID}" \
+  && echo "PASS application credential is scoped to cloudera"
+```
+
+
+
+
+## 4. Create `bootstrap.env`
+
+- `bootstrap.env` provides environment variables for CCF installation.
+
+```bash
+mkdir -p /opt/ccc-installation/ccf/ccf-lcm
+cd /opt/ccc-installation/ccf/ccf-lcm
+cp /opt/ccc-installation/admin-openrc.sh ./openstack.rc
+
+PAYWALL_CREDS=/opt/ccc-installation/creds/paywall.txt
+CONTAINER_REGISTRY_USERNAME="$(sed -n '1p' "${PAYWALL_CREDS}")"
+CONTAINER_REGISTRY_PASSWORD="$(sed -n '2p' "${PAYWALL_CREDS}")"
+CCF_S3_CREDENTIALS="/opt/ccc-installation/credentials/ccf-s3-credentials.yaml"
+CCC_BASE_DOMAIN="ccc.ecscloud.iopscloud.cloudera.com"
+CCF_BASE_HOST="ccf.ecscloud.iopscloud.cloudera.com"
+mapfile -t _ccf_s3 < <(
+  python3 -c 'import yaml, pathlib, sys
+d = yaml.safe_load(pathlib.Path(sys.argv[1]).read_text())
+print(d["access_key"], d["secret_key"], d["bucket_name"], sep="\n")' \
+    "${CCF_S3_CREDENTIALS}"
+)
+S3_ACCESS_KEY="${_ccf_s3[0]}"
+S3_SECRET_KEY="${_ccf_s3[1]}"
+S3_BUCKET="${_ccf_s3[2]}"
+S3_ENDPOINT="rgw.${CCC_BASE_DOMAIN}"
+S3_REGION="default"
+
+cat >bootstrap.env <<EOF
+FLUX_OCI_URL="oci://container.repository.cloudera.com/awc/cloudera/taikun/ccf"
+FLUX_OCI_TAG="2.0.0-b.369"
+REGISTRY_SERVER="container.repository.cloudera.com/awc"
+REGISTRY_USERNAME="${CONTAINER_REGISTRY_USERNAME}"
+REGISTRY_PASSWORD="${CONTAINER_REGISTRY_PASSWORD}"
+CERT_ISSUER="ca"
+CA_CERT_FILE="/certs/ca.crt"
+CA_KEY_FILE="/certs/ca.key"
+DEPLOY_INFRA=true
+INFRA_TERRAFORM_TEMPLATES_PATH=""
+INFRA_BOOTSTRAP_PATH=""
+INFRA_KUBEVAP_PATH=""
+INFRA_TERRAFORM_PROVIDER="openstack"
+INFRA_TERRAFORM_VARS_FILE=""
+INFRA_CLOUD_CREDENTIALS_FILE="openstack.rc"
+INFRA_CLUSTER_NAME="ccf-cluster"
+INFRA_KUBERNETES_VERSION="v1.36.6"
+INFRA_KUBERNETES_NETWORK_PLUGIN="cilium"
+INFRA_CONTROL_PLANE_COUNT="3"
+INFRA_WORKER_COUNT="3"
+INFRA_CONTROL_PLANE_FLAVOR="c08m08"
+INFRA_WORKER_FLAVOR="c08m16"
+INFRA_BASTION_FLAVOR="c02m04"
+INFRA_IMAGE_ID="d69e8b8a-06bf-4e82-a0bc-c239d261fd90"
+INFRA_SUBNET_ID=""
+INFRA_SSH_PUBLIC_KEY_PATH="/inputs/id_ed25519.pub"
+INFRA_SSH_PRIVATE_KEY_PATH="/inputs/id_ed25519"
+INFRA_CIDR="192.168.101.0/24"
+INFRA_PUBLIC_NETWORK="external-net"
+INFRA_VOLUME_TYPE=""
+INFRA_CONTROL_PLANE_DISK_SIZE="50"
+INFRA_WORKER_DISK_SIZE="100"
+SECRET_S3_ACCESS_KEY="${S3_ACCESS_KEY}"
+SECRET_S3_SECRET_KEY="${S3_SECRET_KEY}"
+BASE_HOST="${CCF_BASE_HOST}"
+CLUSTER_VAR_cluster_env="prod"
+CLUSTER_VAR_env_name="dev1"
+CLUSTER_VAR_default_host="10.129.80.147/32"
+CLUSTER_VAR_ingress_svc_type="LoadBalancer"
+CLUSTER_VAR_storage_class="block-storage"
+CLUSTER_VAR_dns_server_first="10.129.80.140"
+CLUSTER_VAR_dns_server_second="172.17.64.15"
+CLUSTER_VAR_db_s3_backup_repo_endpoint="${S3_ENDPOINT}"
+CLUSTER_VAR_db_s3_backup_repo_region="${S3_REGION}"
+CLUSTER_VAR_db_s3_backup_repo_bucket="${S3_BUCKET}"
+CLUSTER_VAR_taikun_ui_host="app.ccf.ecscloud.iopscloud.cloudera.com"
+CLUSTER_VAR_taikun_api_host="api.ccf.ecscloud.iopscloud.cloudera.com"
+CLUSTER_VAR_artifacthub_host="hub.ccf.ecscloud.iopscloud.cloudera.com"
+CLUSTER_VAR_grafana_host="grafana.ccf.ecscloud.iopscloud.cloudera.com"
+CLUSTER_VAR_prometheus_host="prometheus.ccf.ecscloud.iopscloud.cloudera.com"
+CLUSTER_VAR_taikun_eks_proxy_host="eks-proxy.ccf.ecscloud.iopscloud.cloudera.com"
+EMAIL_SENDER="smtp"
+EMAIL_FROM="none"
+SMTP_EMAIL_SERVER="none"
+SMTP_EMAIL_PORT="587"
+SMTP_EMAIL_USERNAME="none"
+SMTP_EMAIL_PASS="none"
+SMTP_EMAIL_SELECTOR="none"
+SMTP_EMAIL_DOMAIN="none"
+SMTP_EMAIL_PATH="none"
+EOF
+```
+
+
+## 4. Run the CCF installer
+
+- Start a tmux session
+
+```bash
+tmux new -s ccf-install
+```
+
+```bash
+cd /opt/ccc-installation/ccf/ccf-lcm
+source bootstrap.env
+
+CCF_INSTALL_IMAGE="container.repository.cloudera.com/awc/cloudera/ccf-install:2.0.0-b.25"
+
+echo "${REGISTRY_PASSWORD}" | podman login container.repository.cloudera.com \
+  -u "${REGISTRY_USERNAME}" --password-stdin
+
+LOG="/tmp/install-kubernetes-$(date +%Y%m%d-%H%M%S).log"
+
+set -o pipefail
+
+podman run -it --rm \
+  -v "$(pwd)":/config \
+  -v /opt/private-ca/ca.crt:/certs/ca.crt:ro \
+  -v /opt/private-ca/ca.key:/certs/ca.key:ro \
+  -v /etc/ssl/certs/ca-certificates.crt:/certs/ca-bundle.pem:ro \
+  -v /root/.ssh/id_ed25519:/inputs/id_ed25519:ro,z \
+  -v /root/.ssh/id_ed25519.pub:/inputs/id_ed25519.pub:ro,z \
+  -e SSL_CERT_FILE=/certs/ca-bundle.pem \
+  -e OS_CACERT=/certs/ca-bundle.pem \
+  -e REQUESTS_CA_BUNDLE=/certs/ca-bundle.pem \
+  --network host \
+  "${CCF_INSTALL_IMAGE}" \
+  --phase vault \
+  --non-interactive \
+  --yes 2>&1 | tee "$LOG"
+
+echo "Log saved to: $PWD/$LOG"
+```
+
+
+Phase = "all"
+Phase = "provision-infra"
+Phase = "bootstrap-hosts"
+Phase = "install-kubernetes"
+Phase = "scale-workers"
+Phase = "prepare"
+Phase = "license"
+Phase = "secrets"
+Phase = "node-pools"
+Phase = "bootstrap-flux"
+Phase = "cluster-vars"
+Phase = "cluster-secrets"
+Phase = "wait-flux"
+Phase = "configure-monitoring"
+Phase = "wait-cert-manager"
+Phase = "vault"
+
+podman run -it --rm \
+  -v "$(pwd)":/config \
+  -v "/opt/private-ca/ca.crt:/certs/ca.crt:ro"  \
+  -v "/opt/private-ca/ca.key:/certs/ca.key:ro"  \
+  -v /root/.ssh/id_ed25519:/inputs/id_ed25519:ro,z \
+  -v /root/.ssh/id_ed25519.pub:/inputs/id_ed25519.pub:ro,z \
+  -e SSL_CERT_FILE=/certs/ca.crt  \
+  -e OS_CACERT=/certs/ca.crt \
+  -e REQUESTS_CA_BUNDLE=/certs/ca.crt \
+  --network host \
+  "${CCF_INSTALL_IMAGE}" \
+  --phase install-kubernetes
+
+
+
+  - If the `rabbitmq` HelmRelease remains in an "Unknown: reconciliation in progress" state, please see [issue 2](https://fxu1024.github.io/docs/awc/ccf_installation/#issue-2-http-access-denied-user-taikun---invalid-credentials).
+
+
+
+### 5. Permit the router’s MAC address after the `provision-infra` stage
+
+[bootstrap] === phase [bootstrap-hosts] FAILED after 5m0s: servers did not become available within 5m0s; verify that the nodes are reachable through the bastion 10.129.81.134 ===
+error: servers did not become available within 5m0s; verify that the nodes are reachable through the bastion 10.129.81.134
+
+root@ip-10-129-29-27:/opt/ccc-installation/ccf/ccf-lcm# /opt/ccc-installation/openstack-cli-admin router list
++--------------------------------------+-------------+--------+-------+----------------------------------+-------------+------+
+| ID                                   | Name        | Status | State | Project                          | Distributed | HA   |
++--------------------------------------+-------------+--------+-------+----------------------------------+-------------+------+
+| f88666b5-2793-4616-88fc-3b4f54fa2f50 | ccf-cluster | ACTIVE | UP    | f0b1da5f58ae4342895b86800ed88feb | False       | True |
++--------------------------------------+-------------+--------+-------+----------------------------------+-------------+------+
+
+root@ip-10-129-29-27:/opt/ccc-installation/ccf/ccf-lcm# /opt/ccc-installation/openstack-cli-admin network agent list \
+  --router f88666b5-2793-4616-88fc-3b4f54fa2f50 \
+  --long
++--------------------------------------+------------+-----------------------------------------+-------------------+-------+-------+------------------+----------+
+| ID                                   | Agent Type | Host                                    | Availability Zone | Alive | State | Binary           | HA State |
++--------------------------------------+------------+-----------------------------------------+-------------------+-------+-------+------------------+----------+
+| 455f006c-4f70-4c17-bdda-d15bebd189f6 | L3 agent   | ip-10-129-29-27.iopscloud.cloudera.com  | nova              | :-)   | UP    | neutron-l3-agent | standby  |
+| 9ec577f6-82f7-49f2-b2ce-b70e7a4a38ec | L3 agent   | ip-10-129-30-253.iopscloud.cloudera.com | nova              | :-)   | UP    | neutron-l3-agent | active   |
+| e73a81fc-ea49-41c2-9a01-90198f71cdc3 | L3 agent   | ip-10-129-31-43.iopscloud.cloudera.com  | nova              | :-)   | UP    | neutron-l3-agent | standby  |
++--------------------------------------+------------+-----------------------------------------+-------------------+-------+-------+------------------+----------+
+
+- Locate the node with an HA State of "active," then log in to that node and execute the following commands.
+
+root@ip-10-129-30-253:~# ip netns exec qrouter-f88666b5-2793-4616-88fc-3b4f54fa2f50 \
+  ip -br address
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+ha-7a6b0516-14@if271 UP             169.254.195.133/18 169.254.0.206/24 
+qg-704197bd-ad@if272 UP             10.129.81.215/22 10.129.81.134/32 fe80::f816:3eff:fecf:a53f/64 
+qr-cb993aa8-9a@if273 UP             192.168.101.1/24 fe80::f816:3eff:fe12:5ff4/64 
+
+root@ip-10-129-30-253:~# ip netns exec qrouter-f88666b5-2793-4616-88fc-3b4f54fa2f50 \
+  ip link show qg-704197bd-ad
+3: qg-704197bd-ad@if272: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9000 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether fa:16:3e:cf:a5:3f brd ff:ff:ff:ff:ff:ff link-netnsid 0
+
+# Port feng-ccc2
+openstack port set d973562b-8107-49b1-a09e-20f7bc059c53 \
+  --allowed-address ip-address=10.129.81.215,mac-address=fa:16:3e:cf:a5:3f \
+  --allowed-address ip-address=10.129.81.134,mac-address=fa:16:3e:cf:a5:3f
+
+openstack port show d973562b-8107-49b1-a09e-20f7bc059c53 -f yaml -c port_security_enabled -c allowed_address_pairs 
+
+while read -r name instance; do
+  openstack port set $instance \
+    --allowed-address ip-address=10.129.81.215,mac-address=fa:16:3e:cf:a5:3f \
+    --allowed-address ip-address=10.129.81.134,mac-address=fa:16:3e:cf:a5:3f
+done <<'EOF'
+feng-ccc1 61bdd732-03a9-47a5-87ad-7235ab900436
+feng-ccc2 d973562b-8107-49b1-a09e-20f7bc059c53
+feng-ccc5 6b15cad4-09ab-488d-a964-37b2c795df22
+EOF
+
+while read -r name instance; do
+  openstack port show $instance -f yaml -c port_security_enabled -c allowed_address_pairs
+done <<'EOF'
+feng-ccc1 61bdd732-03a9-47a5-87ad-7235ab900436
+feng-ccc2 d973562b-8107-49b1-a09e-20f7bc059c53
+feng-ccc5 6b15cad4-09ab-488d-a964-37b2c795df22
+EOF
+
+10.129.82.58  Floating IP for Kubernetes external service traefik/traefik from cluster ccf-cluster  
+
+while read -r name instance; do
+  openstack port set $instance \
+    --allowed-address ip-address=10.129.82.58,mac-address=fa:16:3e:cf:a5:3f
+done <<'EOF'
+feng-ccc1 61bdd732-03a9-47a5-87ad-7235ab900436
+feng-ccc2 d973562b-8107-49b1-a09e-20f7bc059c53
+feng-ccc5 6b15cad4-09ab-488d-a964-37b2c795df22
+EOF
+
+
+## 5. 
+
+
+CCC 集群使用 `/etc/kubernetes/admin.conf`；CCF 集群使用 `/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig`。
+
+在 CCC 的 rook-ceph 命名空间创建了 ccf-objectstore Ingress，使用 awc-lab-ca 为 objectstore.ccc.ecscloud.iopscloud.cloudera.com 签发证书，后端指向 rook-ceph-rgw-ceph-objectstore:8080。
+使用监控所用的 S3 凭证，通过新 HTTPS 入口访问 cloudera bucket，得到 HTTP 200；使用 monitoring 的 CA Bundle 验证入口证书也成功。
+恢复 monitoring 命名空间的 CA Bundle 注入，并在当前 infra-controllers Kustomization 中加入标签 patch，防止其下一次协调立即移除标签。
+将 Loki、Mimir、Tempo 的 HelmRelease S3 endpoint 改为新入口。重建了两个仍运行旧配置且未就绪的 Mimir Pod。
+
+
+1. **为 Ceph ObjectStore 创建独立 HTTPS 入口。** 在 CCC 集群执行：
+
+   ```bash
+   kubectl --kubeconfig /etc/kubernetes/admin.conf apply -f - <<'EOF'
+   apiVersion: networking.k8s.io/v1
+   kind: Ingress
+   metadata:
+     name: ccf-objectstore
+     namespace: rook-ceph
+     annotations:
+       cert-manager.io/cluster-issuer: awc-lab-ca
+   spec:
+     ingressClassName: ingress-traefik
+     tls:
+       - hosts:
+           - objectstore.ccc.ecscloud.iopscloud.cloudera.com
+         secretName: ccf-objectstore-tls
+     rules:
+       - host: objectstore.ccc.ecscloud.iopscloud.cloudera.com
+         http:
+           paths:
+             - path: /
+               pathType: Prefix
+               backend:
+                 service:
+                   name: rook-ceph-rgw-ceph-objectstore
+                   port:
+                     number: 8080
+   EOF
+   ```
+
+   随后等待 `rook-ceph/ccf-objectstore-tls` 证书就绪，并使用安装器中的 S3 凭证测试新入口。对 `cloudera` bucket 的 `ListObjectsV2` 请求返回 **HTTP 200**。
+
+2. **恢复 monitoring 的 CA Bundle。** 我发现 `monitoring/taikun-ca-bundle` 不存在，且 namespace 的注入标签已消失，因此在 CCF 集群执行：
+
+   ```bash
+   K=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
+
+   kubectl --kubeconfig "$K" label namespace monitoring \
+     ccf.cloudera.com/inject-ca=true --overwrite
+   ```
+
+   `taikun-ca-bundle` 随后由 trust-manager 创建。我用该 Bundle 验证新入口证书，结果为 `Verify return code: 0 (ok)`。
+
+3. **在当前 Flux Kustomization 中保留 namespace 标签。** 为避免 `infra-controllers` 下一次协调移除标签，我临时修改了 CCF 集群中的 Kustomization：
+
+   ```bash
+   kubectl --kubeconfig "$K" -n flux-system patch \
+     kustomization infra-controllers --type merge \
+     -p '{
+       "spec": {
+         "patches": [{
+           "target": {
+             "version": "v1",
+             "kind": "Namespace",
+             "name": "monitoring"
+           },
+           "patch": "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: monitoring\n  labels:\n    ccf.cloudera.com/inject-ca: \"true\"\n"
+         }]
+       }
+     }'
+   ```
+
+   修改前检查到该 Kustomization 的 `spec.patches` 为 `null`。
+
+4. **修改三个 HelmRelease 的 S3 endpoint。** 新地址均为 `objectstore.ccc.ecscloud.iopscloud.cloudera.com`：
+
+   ```bash
+   kubectl --kubeconfig "$K" -n monitoring patch helmrelease loki \
+     --type merge \
+     -p '{"spec":{"values":{"loki":{"storage":{"s3":{"endpoint":"objectstore.ccc.ecscloud.iopscloud.cloudera.com"}}}}}}'
+
+   kubectl --kubeconfig "$K" -n monitoring patch helmrelease mimir \
+     --type merge \
+     -p '{"spec":{"values":{"mimir":{"structuredConfig":{"common":{"storage":{"s3":{"endpoint":"objectstore.ccc.ecscloud.iopscloud.cloudera.com"}}}}}}}}'
+
+   kubectl --kubeconfig "$K" -n monitoring patch helmrelease tempo \
+     --type merge \
+     -p '{"spec":{"values":{"storage":{"trace":{"s3":{"endpoint":"objectstore.ccc.ecscloud.iopscloud.cloudera.com"}}}}}}'
+   ```
+
+   然后对三个 HelmRelease 添加了 `reconcile.fluxcd.io/requestedAt` 和 `reconcile.fluxcd.io/resetAt` 注解，触发协调并重置失败计数；Mimir 后来又单独触发了一次协调。
+
+5. **重建两个未就绪的旧 Mimir Pod。** 它们仍在使用旧 S3 配置，我执行了：
+
+   ```bash
+   kubectl --kubeconfig "$K" -n monitoring delete pod \
+     mimir-compactor-0 mimir-store-gateway-0 --wait=false
+   ```
+
+   StatefulSet 随后创建了新 Pod。
+
+最后一次检查时，**Tempo HelmRelease 已为 `Ready=True`**；Loki backend 和 read 已就绪，但 `loki-write-3` 仍因调度限制 Pending；Mimir 的新 Pod 正在启动，HelmRelease 仍在协调。
+
+这些是**集群内的临时修改**，尚未写入 Flux 持久配置源。现有的 `rgw.ccc...` OpenStack RGW 入口没有被切换，其他 S3 客户端的 endpoint 也没有修改。
+
+
+
+下面是一套**针对当前 chart 版本的临时 HelmRelease 补丁**，包含：
+
+- Loki 使用组件级 `extraEnv`，避开 `backend` 模板中 `global.extraEnv` 被错误写入 `envFrom` 的问题。
+- Mimir 使用已验证生效的全局 CA 挂载配置。
+- Tempo 按组件挂载 CA，并保留原有的 S3 凭证环境变量。
+- 三者均指向新建并验证过的 `ceph-objectstore` HTTPS 入口。
+
+执行前请确认 `monitoring` Kustomization 仍处于暂停状态，并且 CA Bundle 存在：
+
+```bash
+export KUBECONFIG=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
+
+kubectl -n flux-system get kustomization monitoring \
+  -o jsonpath='{.spec.suspend}{"\n"}'
+
+kubectl -n monitoring get configmap taikun-ca-bundle \
+  -o jsonpath='{.data.ca-certificates\.crt}' | head -1
+```
+
+预期分别输出 `true` 和 `-----BEGIN CERTIFICATE-----`。
+
+### 1. Loki
+
+以下命令保留已有数组中的其他项，并替换同名 CA 配置：
+
+```bash
+kubectl -n monitoring get helmrelease loki -o json |
+  jq '
+    .spec.values as $v |
+    {
+      spec: {
+        values: (
+          {
+            global: {
+              extraEnv: (
+                ($v.global.extraEnv // [])
+                | map(select(.name != "SSL_CERT_FILE"))
+              ),
+              extraVolumes: (
+                (($v.global.extraVolumes // [])
+                  | map(select(.name != "monitoring-ca-bundle")))
+                + [{
+                    name: "monitoring-ca-bundle",
+                    configMap: {name: "taikun-ca-bundle"}
+                  }]
+              ),
+              extraVolumeMounts: (
+                (($v.global.extraVolumeMounts // [])
+                  | map(select(.name != "monitoring-ca-bundle")))
+                + [{
+                    name: "monitoring-ca-bundle",
+                    mountPath: "/etc/monitoring-ca",
+                    readOnly: true
+                  }]
+              )
+            },
+            loki: {
+              storage: {
+                s3: {
+                  endpoint: "objectstore.ccc.ecscloud.iopscloud.cloudera.com"
+                }
+              }
+            }
+          }
+          +
+          (
+            reduce ["backend", "read", "write"][] as $c
+              ({};
+                .[$c] = {
+                  extraEnv: (
+                    (($v[$c].extraEnv // [])
+                      | map(select(.name != "SSL_CERT_FILE")))
+                    + [{
+                        name: "SSL_CERT_FILE",
+                        value: "/etc/monitoring-ca/ca-certificates.crt"
+                      }]
+                  )
+                }
+              )
+          )
+          +
+          {
+            read: {
+              extraEnv: (
+                (($v.read.extraEnv // [])
+                  | map(select(.name != "SSL_CERT_FILE")))
+                + [{
+                    name: "SSL_CERT_FILE",
+                    value: "/etc/monitoring-ca/ca-certificates.crt"
+                  }]
+              ),
+              extraVolumes: (
+                (($v.read.extraVolumes // [])
+                  | map(select(.name != "monitoring-ca-bundle")))
+                + [{
+                    name: "monitoring-ca-bundle",
+                    configMap: {name: "taikun-ca-bundle"}
+                  }]
+              ),
+              extraVolumeMounts: (
+                (($v.read.extraVolumeMounts // [])
+                  | map(select(.name != "monitoring-ca-bundle")))
+                + [{
+                    name: "monitoring-ca-bundle",
+                    mountPath: "/etc/monitoring-ca",
+                    readOnly: true
+                  }]
+              )
+            }
+          }
+        )
+      }
+    }
+  ' |
+  kubectl -n monitoring patch helmrelease loki \
+    --type merge --patch-file /dev/stdin
+```
+
+这里单独配置 `read` 的挂载，是因为当前使用的 read Deployment 模板没有应用全局挂载。
+
+### 2. Mimir
+
+```bash
+kubectl -n monitoring get helmrelease mimir -o json |
+  jq '
+    .spec.values as $v |
+    {
+      spec: {
+        values: {
+          global: {
+            extraEnv: (
+              (($v.global.extraEnv // [])
+                | map(select(.name != "SSL_CERT_FILE")))
+              + [{
+                  name: "SSL_CERT_FILE",
+                  value: "/etc/monitoring-ca/ca-certificates.crt"
+                }]
+            ),
+            extraVolumes: (
+              (($v.global.extraVolumes // [])
+                | map(select(.name != "monitoring-ca-bundle")))
+              + [{
+                  name: "monitoring-ca-bundle",
+                  configMap: {name: "taikun-ca-bundle"}
+                }]
+            ),
+            extraVolumeMounts: (
+              (($v.global.extraVolumeMounts // [])
+                | map(select(.name != "monitoring-ca-bundle")))
+              + [{
+                  name: "monitoring-ca-bundle",
+                  mountPath: "/etc/monitoring-ca",
+                  readOnly: true
+                }]
+            )
+          },
+          mimir: {
+            structuredConfig: {
+              common: {
+                storage: {
+                  s3: {
+                    endpoint: "objectstore.ccc.ecscloud.iopscloud.cloudera.com"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ' |
+  kubectl -n monitoring patch helmrelease mimir \
+    --type merge --patch-file /dev/stdin
+```
+
+### 3. Tempo
+
+该命令保留 `global.extraEnv` 中已有的 AWS/S3 凭证引用，只修改各组件的 CA 配置：
+
+```bash
+kubectl -n monitoring get helmrelease tempo -o json |
+  jq '
+    .spec.values as $v |
+    {
+      spec: {
+        values: (
+          {
+            storage: {
+              trace: {
+                s3: {
+                  endpoint: "objectstore.ccc.ecscloud.iopscloud.cloudera.com"
+                }
+              }
+            }
+          }
+          +
+          (
+            reduce [
+              "compactor",
+              "distributor",
+              "ingester",
+              "querier",
+              "queryFrontend",
+              "metricsGenerator"
+            ][] as $c
+              ({};
+                .[$c] = {
+                  extraEnv: (
+                    (($v[$c].extraEnv // [])
+                      | map(select(.name != "SSL_CERT_FILE")))
+                    + [{
+                        name: "SSL_CERT_FILE",
+                        value: "/etc/monitoring-ca/ca-certificates.crt"
+                      }]
+                  ),
+                  extraVolumes: (
+                    (($v[$c].extraVolumes // [])
+                      | map(select(.name != "monitoring-ca-bundle")))
+                    + [{
+                        name: "monitoring-ca-bundle",
+                        configMap: {name: "taikun-ca-bundle"}
+                      }]
+                  ),
+                  extraVolumeMounts: (
+                    (($v[$c].extraVolumeMounts // [])
+                      | map(select(.name != "monitoring-ca-bundle")))
+                    + [{
+                        name: "monitoring-ca-bundle",
+                        mountPath: "/etc/monitoring-ca",
+                        readOnly: true
+                      }]
+                  )
+                }
+              )
+          )
+        )
+      }
+    }
+  ' |
+  kubectl -n monitoring patch helmrelease tempo \
+    --type merge --patch-file /dev/stdin
+```
+
+### 4. 触发协调并检查
+
+```bash
+TOKEN="$(date +%s)"
+
+for hr in loki mimir tempo; do
+  kubectl -n monitoring annotate helmrelease "$hr" \
+    --overwrite \
+    "reconcile.fluxcd.io/requestedAt=$TOKEN" \
+    "reconcile.fluxcd.io/resetAt=$TOKEN"
+done
+
+kubectl -n monitoring get helmrelease loki mimir tempo -w
+```
+
+另开终端检查 Pod：
+
+```bash
+kubectl -n monitoring get pods -w
+```
+
+这些补丁直接修改集群内 HelmRelease。**恢复 `monitoring` Kustomization 协调后，如果持久配置源没有相同配置，Flux 仍可能将其覆盖。**此外，`loki-write-3` 此前有独立的内存和调度限制，补丁本身不会解决该 Pending 问题。
+
+
+
+
+## 6. Manually create CCC DNS entries
+
+  - Get the Traefik load balancer IP:
+  
+  ```bash
+  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
+  TRAEFIK_LB_IP="$(kubectl get svc -n traefik traefik -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
+  echo "${TRAEFIK_LB_IP}"
+  ```
+  
+  ```text
+  10.129.82.58
+  ```
+  
+  - Log in to the FreeIPA Server and add A records using the `ipa` command.
+  
+  ```bash
+  ssh centos@ip-10-129-80-140.iopscloud.cloudera.com
+  ```
+  
+  ```bash  
+  ipa dnszone-add ccf.ecscloud.iopscloud.cloudera.com
+  ipa dnsrecord-add ccf.ecscloud.iopscloud.cloudera.com. '*' --a-rec=10.129.82.58
+  ```
+
+  - Validate:
+
+  ```bash
+  dig +short app.ccf.ecscloud.iopscloud.cloudera.com A
+  ```
+
+  ```text
+  10.129.82.58
+  ```
+
+
+我修改了 **CCF 集群** `kube-system` 命名空间中的 `nodelocaldns` ConfigMap，在现有 Corefile 前增加了一个独立的 DNS 转发块：
+
+```text
+ccf.ecscloud.iopscloud.cloudera.com:53 {
+    errors
+    cache 30
+    reload
+    loop
+    bind 169.254.25.10
+    forward . 10.129.80.140
+}
+```
+
+这样，NodeLocal DNS 收到 `*.ccf.ecscloud.iopscloud.cloudera.com` 查询时，会转发给 `10.129.80.140`。
+
+我执行的是下面的命令。它先读取现有 Corefile，只有在该域名的 server block 不存在时才添加，因此保留了原有配置：
+
+```bash
+export KUBECONFIG=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
+
+kubectl -n kube-system get configmap nodelocaldns -o json |
+  python3 -c '
+import sys, json
+
+data = json.load(sys.stdin)
+corefile = data["data"]["Corefile"]
+
+zone = "ccf.ecscloud.iopscloud.cloudera.com:53"
+
+block = zone + """ {
+    errors
+    cache 30
+    reload
+    loop
+    bind 169.254.25.10
+    forward . 10.129.80.140
+}
+"""
+
+updated = corefile if zone in corefile else block + corefile
+print(json.dumps({"data": {"Corefile": updated}}))
+' |
+  kubectl -n kube-system patch configmap nodelocaldns \
+    --type merge --patch-file /dev/stdin
+```
+
+之后我从 Tekton 命名空间的一个现有 Pod 中验证：
+
+```bash
+kubectl -n tekton exec terraform-db-pg-db-pgbouncer-784bf4ccbd-cfvf2 -- \
+  getent ahostsv4 api.ccf.ecscloud.iopscloud.cloudera.com
+```
+
+解析结果包含 `10.129.82.58`。随后使用 `curl -k` 测试该 API，收到了 HTTP `405`，说明请求到达了只接受 POST 的登录接口。**这个 `curl -k` 测试没有验证 TLS 信任**；它只验证了 DNS、网络和 HTTP 响应。
+
+你可以检查当前配置：
+
+```bash
+kubectl -n kube-system get configmap nodelocaldns \
+  -o jsonpath='{.data.Corefile}'
+```
+
+这次修改直接写入 ConfigMap；如果安装器或其他配置管理流程重新生成该 Corefile，专用转发可能被覆盖，后续需要将其纳入持久配置源。
+
+
+
+
+## 7. Verify application access
+
+- Artifact Hub: [https://hub.ccf.ecscloud.iopscloud.cloudera.com/](https://hub.ccf.ecscloud.iopscloud.cloudera.com/)
+
+![](../../assets/images/awc/ccf001.png)
+
+- CCF application: [https://app.ccf.ecscloud.iopscloud.cloudera.com/login](https://app.ccf.ecscloud.iopscloud.cloudera.com/login)
+
+![](../../assets/images/awc/ccf002.png)
+
+
+## 8. Extract CCF application credentials
+
+- Obtain initial credentials:
+
+  ```bash
+  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
+  kubectl get helmrelease taikun-api -n taikun -o jsonpath='{.spec.values.conf.api.BootstrapConfig}' | jq .
+  ```
+  
+  ```text
+{
+  "Email": "changeme@taikun.poc",
+  "Enabled": true,
+  "LicenseFilePath": "/app/license/license.txt",
+  "OrganizationFullName": "changeme",
+  "OrganizationName": "changeme",
+  "User": "changeme"
+}  ```
+
+/tmp/install-kubernetes-20261213-102055.log:[bootstrap] CCF bootstrap admin password: y6lHHAQ^8J-9+*xq
+/tmp/install-kubernetes-20261213-102055.log:[bootstrap] Grafana admin credentials — user: admin  password: rKN0yFtHbyRr0WX8
+
+- When logging in at the CCF application URL:
+1. Enter the `OrganizationName` value in the **Domain Name** field.
+2. Click **Use email and password**. Do not use **Sign in with SSO**; SSO is not configured for the initial bootstrap login.
+3. Enter the `Email` and `Password` values from the bootstrap credentials.
+
+## 9. Rename the domain/organization/user/e-mail/password
+
+- After logging in, open the organization details page:
+
+  ```text
+  https://app.ccf.ecscloud.iopscloud.cloudera.com/domain-management/domain/1/organizations/1
+  ```
+- Open organization details. Click **Update** and update the organization name to: **`feng`**.
+
+- Open domain details and set name to **`feng`**.
+
+  ```text
+  https://app.ccf.ecscloud.iopscloud.cloudera.com/domain-management/domain/1
+  ```
+
+- Log out and log back in. Use domain **`feng`** and the bootstrap email/password from the beginning.
+
+## 10. Configure the global registry
+
+- Add Cloudera registry `container.repository.cloudera.com/awc` with credentials from `/opt/ccc-installation/creds/paywall.txt` (same username/password as in `bootstrap.env`). 
+
+下载服务器返回的证书
+
+openssl s_client \
+  -connect container.repository.cloudera.com:443 \
+  -servername container.repository.cloudera.com \
+  -showcerts </dev/null 2>/dev/null \
+  | awk '/-----BEGIN CERTIFICATE-----/{n++} n>=2{print}' \
+  | sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p' \
+  > cloudera-ca.pem
+
+
+- Activate the registry.
+
+![](../../assets/images/awc/ccf003.png)
+
+
+## 11. Add OpenStack cloud credentials in CCF
+
+- Prepare for registering `CLOUD CREDENTIALS`.
+  
+  ```bash
+  source /opt/ccc-installation/ccf/ccf-lcm/openstack.rc
+  printf 'Auth URL: %s\n' "${OS_AUTH_URL}"
+  printf 'Application Credential ID: %s\n' "${OS_APPLICATION_CREDENTIAL_ID}"
+  printf 'Application Credential Secret: %s\n' "${OS_APPLICATION_CREDENTIAL_SECRET}"
+  ```
+
+  ```text
+  https://app.ccf.ecscloud.iopscloud.cloudera.com/cloud-credentials/openstack
+  ```
+
+- Open cloud-credentials page:
+  - Cloud Name: `feng-ccc`
+  - Organization: `feng`
+  - Login Type: **Use application credentials**
+  - Application Credential ID: `OS_APPLICATION_CREDENTIAL_ID` from the command above
+  - Application Credential Secret: `OS_APPLICATION_CREDENTIAL_SECRET` from the command above
+  - Url: `OS_AUTH_URL` from the command above
+  - Continent: `us-no (North America)`
+  - Project: `cloudera`
+  - Region: `RegionOne`
+  - Public Network: `external-net`
+  - Load Balancer Provider: `Amphora`
+  - Shared Filesystem: `cephfsnativetype`
+  - Availability Zone: enable Zone: `nova`
+  - Volume Type: leave disabled unless a specific Cinder volume type is required
+  - Import Network: leave disabled unless a specific Import Network is required
+  - Kubernetes Image: leave disabled unless a specific Kubernetes Image is required
+
+- Leave **ADMIN CLOUD CREDENTIALS** unchecked, then click **ADD CLOUD CREDENTIALS**.
+
+![](../../assets/images/awc/ccf004.png)
+
+- If you are unable to modify the Project, Region, or Public Network when adding cloud credentials via the CCF UI, please see [issue 3](https://fxu1024.github.io/docs/awc/ccf_installation/#issue-3-failed-to-verify-certificate-x509-certificate-signed-by-unknown-authority).
+
+
+## 12. Access the Tekton dashboard
+
+- Extract credential from secret `tekton-dashboard-basic-auth-cred`.
+
+  ```bash
+  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
+  kubectl get secret tekton-dashboard-basic-auth-cred -n tekton -o json \
+    | jq -r '.data | to_entries[] | "\(.key): \(.value | @base64d)"'
+  ```
+
+- log in [https://tekton.ccf.ecscloud.iopscloud.cloudera.com](https://tekton.ccf.ecscloud.iopscloud.cloudera.com).
+
+![](../../assets/images/awc/ccf005.png)
+
+
+## Troubleshooting Reference
+
+### issue 1. Vault itself is in a "sealed" state
+
+- Errors
+  - The containers in all three Vault pods are running, but **Vault itself is in a "sealed" state**; consequently, the readiness probes fail, showing `0/1 Running`.
+
+- Root Cause
+  - This indicates that Vault is **already initialized** and currently uses the manual Shamir unseal process; you will need any 3 of the 5 originally generated unseal keys to unseal each instance.
+
+  ```bash
+  kubectl -n taikun exec taikun-vault-0 -- vault status
+  ```
+
+  ```text
+  Seal Type       shamir
+  Initialized     true
+  Sealed          true
+  Total Shares    5
+  Threshold       3
+  Unseal Progress 0/3
+  Storage Type    raft
+  ```
+
+- Solution
+  - Check `/opt/ccc-installation/ccf/ccf-lcm/.secrets-vault-init.json` to retrieve the `unseal_keys_b64`.
+
+  ```bash
+  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
+  
+  # Execute the following 3 times for each Pod, providing a different unseal key each time.
+  kubectl -n taikun exec -it taikun-vault-0 -- vault operator unseal
+  kubectl -n taikun exec -it taikun-vault-1 -- vault operator unseal
+  kubectl -n taikun exec -it taikun-vault-2 -- vault operator unseal
+  ```
+
+### issue 2. HTTP access denied: user 'taikun' - invalid credentials
+
+- Errors
+  - RabbitMQ has started on `rabbitmq-0`, but the readiness probe is receiving an HTTP 401 error when accessing the management API. The RabbitMQ logs provide further clarification:
+
+  ```text  
+  HTTP access denied: user 'taikun' - invalid credentials
+  ```
+- Root Cause
+  - The node hosting CoreDNS uses two upstream DNS servers: 10.129.80.140, which can resolve internal Nova domain names, and 172.17.64.15, which returns NXDOMAIN.
+
+- Solution
+  - First, back up the current CoreDNS ConfigMap, then update the `Corefile` using `kubectl patch`.
+
+  ```bash
+  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
+  
+  kubectl -n kube-system get configmap coredns -o yaml \
+    > /tmp/csk-coredns-before-20261202.yaml
+  
+  kubectl -n kube-system patch configmap coredns --type=merge -p '{
+    "data": {
+      "Corefile": "ccc.ecscloud.iopscloud.cloudera.com:53 {\n    errors\n    cache 30\n    forward . 10.129.80.140\n}\n.:53 {\n    errors\n    health {\n        lameduck 10s\n      }\n    ready\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\n        pods insecure\n        fallthrough in-addr.arpa ip6.arpa\n        ttl 30\n    }\n      prometheus 0.0.0.0:9153\n    forward . /etc/resolv.conf\n    cache 30\n    loop\n    reload\n    loadbalance\n}"
+    }
+  }'
+  ```
+  
+  The following passage has been added at the beginning:
+  
+  ```text
+  ccc.ecscloud.iopscloud.cloudera.com:53 {
+      errors
+      cache 30
+      forward . 10.129.80.140
+  }
+  ```
+
+### issue 3. failed to verify certificate: x509: certificate signed by unknown authority
+
+- Errors
+  - When `taikun-api` calls Keystone to obtain an authentication token, it does not trust Keystone’s self-signed certificate. Consequently, CCF is unable to retrieve OpenStack projects and regions, rendering the corresponding drop-down menus on the CCF UI non-functional.
+
+  ```bash
+  kubectl -n taikun logs \
+    -l app=taikun-api \
+    --since=3h \
+    --max-log-requests=10 |
+    grep -E 'OpenStack API error|certificate signed by unknown authority'
+  ```
+
+  ```text
+  [03:21:32 ERR] OpenStack API error: Post "https://keystone.ccc.ecscloud.iopscloud.cloudera.com/v3/auth/tokens": tls: failed to verify certificate: x509: certificate signed by unknown authority
+  ```
+
+- Root Cause
+  - `taikun-ca-bundle` did not originally include the Keystone certificate for CCC.
+
+- Solution
+  - Create a Secret containing the CCC certificate and add the `trust-manager` label:
+
+  ```bash
+  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
+  
+  kubectl -n cert-manager create secret generic ccc-keystone-ca-bundle \
+    --from-file=tls.crt=/opt/ccc-installation/tls/ccc/ccc-wildcard.crt \
+    --dry-run=client -o json |
+    jq '.metadata.labels={"ccf.cloudera.com/ca-bundle":"true"}' |
+    kubectl apply -f -
+  ```
+
+  - trust-manager automatically updates the bundle; verification is performed as follows:
+
+  ```bash
+  kubectl -n taikun get configmap taikun-ca-bundle -o json |
+    jq -j '.data["ca-certificates.crt"]' |
+    openssl verify \
+      -no-CApath \
+      -no-CAstore \
+      -CAfile /dev/stdin \
+      -verify_hostname keystone.ccc.ecscloud.iopscloud.cloudera.com \
+      /opt/ccc-installation/tls/ccc/ccc-wildcard.crt
+  ```
+  
+  ```text
+  /opt/ccc-installation/tls/ccc/ccc-wildcard.crt: OK
+  ```
+
+  - Perform a rolling restart of the clients and wait for the updates to complete:
+
+  ```bash
+  kubectl -n taikun rollout restart deployment/openstack-web-client
+  kubectl -n taikun rollout status deployment/openstack-web-client --timeout=120s
+  ```
+
+### issue 4. CPU does not support x86-64-v3
+
+- Errors
+  - The HelmRelease `percona-pg-operator` failed to run.
+
+  ```bash
+  kubectl -n pg-operator logs percona-pg-operator-84b8f69d99-qjr5v
+  ```
+
+  ```text
+  Fatal glibc error: CPU does not support x86-64-v3
+  ```  
+
+- Root Cause
+  - The current `cpu_models` for Nova Compute need to be changed to `Haswell-noTSX-IBRS`.
+
+- Solution
+  - Please see [rebuilding-nova-compute-pods](https://fxu1024.github.io/docs/awc/ccc_installation/#16-rebuilding-nova-compute-pods).
+
+
+### issue 5. The remote certificate is invalid because of errors in the certificate chain: UntrustedRoot 
+
+- Errors
+  - The pod `taikun-alert-poller` logs show an error: The remote certificate is invalid because of errors in the certificate chain: UntrustedRoot
+
+- Root Cause
+  - The rules above indicate that Kyverno matches the following two types of Pods:
+  1. Pods that carry the label `ccf.cloudera.com/inject-ca: "true"` (namespace labels are not considered).
+  2. Pods in the `tekton` namespace that carry the label `app.kubernetes.io/managed-by: tekton-pipelines`.
+
+  ```bash
+  root@ip-10-129-80-144:~# kubectl get clusterpolicy inject-ca-bundle -o jsonpath='{range .spec.rules[*]}{.name}{"\n"}{.match}{"\n\n"}{end}'
+  inject-ca-bundle
+  {"any":[{"resources":{"kinds":["Pod"],"selector":{"matchLabels":{"ccf.cloudera.com/inject-ca":"true"}}}},{"resources":{"kinds":["Pod"],"namespaces":["tekton"],"selector":{"  matchLabels":{"app.kubernetes.io/managed-by":"tekton-pipelines"}}}}]}
+  ```
+
+- Solution
+  - Configure Ingress to use an issuer already trusted by the bundle. The easiest approach is to use the existing `eksproxy-ca-issuer`, as its CA is already included in the trust store.
+
+  ```bash
+  for i in hub taikun-api taikun-console taikun-ui; do
+    kubectl -n taikun annotate ingress $i cert-manager.io/cluster-issuer=eksproxy-ca-issuer --overwrite
+  done
+  kubectl -n tekton-pipelines annotate ingress tekton-dashboard cert-manager.io/cluster-issuer=eksproxy-ca-issuer --overwrite
+  kubectl -n taikun delete certificaterequest --all
+  kubectl get certificate -A
+  ```

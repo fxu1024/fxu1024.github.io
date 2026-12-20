@@ -1,0 +1,301 @@
+---
+layout: default
+title: Deploying Cloudera AI on Platform9 in non-air-gapped environments
+nav_order: 8
+parent: Deployment
+grand_parent: Anywhere Cloud
+---
+
+# Deploying Cloudera AI on Platform9 in non-air-gapped environments
+{: .no_toc }
+
+- TOC
+{:toc}
+
+---
+
+## 1. Prerequisites
+
+- Log in to the FreeIPA Server and add A records using the `ipa` command.
+
+1. 创建 DNS Zone feng-cai.ecscloud.iopscloud.cloudera.com.
+2. 生成 CCF 专用的 TSIG Key。
+3. 让 FreeIPA 的 BIND 服务加载该 Key。
+4. 开启指定 Zone 的 Dynamic Update。
+5. 授权该 Key 更新指定 Zone。
+6. 使用 nsupdate 验证。
+  
+  ```bash
+  ssh centos@ip-10-129-80-140.iopscloud.cloudera.com
+  ```
+  
+  ```bash  
+  ipa dnszone-add feng-cai.ecscloud.iopscloud.cloudera.com.
+  ```
+
+1. 生成 CCF 专用 TSIG Key  
+
+在 FreeIPA 服务器上生成一个仅供 CCF 使用的 key 文件：
+
+sudo install -d -o root -g named -m 750 /etc/named/ccf-keys
+
+sudo sh -c 'umask 077; tsig-keygen -a hmac-sha256 ccf-dns-update \
+  > /etc/named/ccf-keys/ccf-dns-update.key'
+sudo chown root:named /etc/named/ccf-keys/ccf-dns-update.key
+sudo chmod 640 /etc/named/ccf-keys/ccf-dns-update.key
+sudo restorecon -Rv /etc/named/ccf-keys
+
+sudo -u named test -r /etc/named/ccf-keys/ccf-dns-update.key \
+  && echo "Key is readable"
+
+
+2. 配置 BIND 加载 TSIG Key
+
+#将自定义 Key 添加到 /etc/named/ipa-ext.conf
+
+sudo cp -a /etc/named/ipa-ext.conf \
+  /etc/named/ipa-ext.conf.bak
+echo 'include "/etc/named/ccf-keys/ccf-dns-update.key";' \
+  | sudo tee -a /etc/named/ipa-ext.conf
+
+#检查配置语法并重新加载：
+sudo named-checkconf && sudo rndc reconfig
+
+#检查服务日志：
+sudo journalctl -u named -u named-pkcs11 \
+  --since "5 minutes ago" --no-pager
+
+
+3. 开启 Dynamic Update 并配置授权
+
+#保留原有 Kerberos 更新策略，同时允许 CCF 更新
+
+ZONE="feng-cai.ecscloud.iopscloud.cloudera.com."
+KEY_NAME="ccf-dns-update"
+ipa dnszone-mod "$ZONE" \
+  --dynamic-update=TRUE \
+  --update-policy="grant TIGER.COM krb5-self * A; grant TIGER.COM krb5-self * AAAA; grant TIGER.COM krb5-self * SSHFP; grant ${KEY_NAME} subdomain ${ZONE} A AAAA CNAME TXT;"
+
+4. 验证 FreeIPA Zone 配置
+
+ipa dnszone-show "$ZONE"
+
+5. 使用 nsupdate 验证动态更新
+
+#添加测试记录
+sudo nsupdate -d -k /etc/named/ccf-keys/ccf-dns-update.key <<EOF
+server 10.129.80.140
+zone ${ZONE}
+update add ccf-test.${ZONE} 60 A 192.0.2.100
+send
+EOF
+#查询测试记录
+dig @10.129.80.140 ccf-test.${ZONE} A +short
+#删除测试记录
+sudo nsupdate -d -k /etc/named/ccf-keys/ccf-dns-update.key <<EOF
+server 10.129.80.140
+zone ${ZONE}
+update delete ccf-test.${ZONE} A 192.0.2.100
+send
+EOF
+
+
+
+| 字段 | 应填写的内容 |
+|---|---|
+| **Domain** | `feng-cai.ecscloud.iopscloud.cloudera.com`|
+| **Name Server** | `10.129.80.140:53` |
+| **TSIG Key Name** | `ccf-dns-update` |
+| **TSIG Secret** | Key 文件中的 Base64 Secret |
+| **TSIG Algorithm** | `hmac-sha256` |
+
+
+### 1. Open the Marketplace
+
+#### Select the marketplace item
+
+From the left-hand menu, click **Marketplace**.
+
+Under **All Items**, locate the **Cloudera AI** card (labelled **CLOUDERA**) and click
+**Deploy**.
+
+
+### 2. Data Service Configuration
+
+Wizard section **1. Data Service Configuration**.
+
+#### Set blueprint version and instance name
+
+| Field | Value |
+| :--- | :--- |
+| Blueprint Version | `2.2.0-b.580` (or latest shown in the dropdown) |
+| Blueprint Instance Name | `feng-cai` |
+
+Blueprint instance name rules: maximum 45 characters; lowercase letters, numbers, and
+hyphens only; must start and end with a letter or number.
+
+#### Select the hardware tier
+
+Only the **Default** tier is offered:
+
+#### Select whether to deploy on an existing cluster or create a new one.
+
+Create a New Cluster.
+
+
+### 3. Cluster Configuration
+
+Wizard section **2. Cluster Configuration**.
+
+Pick OpenStack flavors that meet or exceed the per-node
+requirements in the table below. Use `c08m32`, `c16m32`, and `c02m04` if those IQVIA OpenStack flavors are available; register any missing flavors in CCF before validating.
+
+The **Default** tier summary shows minimum per-node resources (16 vCPU / 32 GB RAM /
+128 GB disk). The wizard form may set storage higher than the tier card minimums; use the
+form values below.
+
+| Role | Node count | vCPU | RAM | Storage (GB) | IQVIA flavor |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Control plane | `3` (odd: 1, 3, 5…) | 8 | 32 | 100 | `c08m32` |
+| Cloudera AI CPU worker | `2` (add per workbench) | 16 | 32 | 200 | `c16m32` |
+| Cloudera AI GPU worker | off (optional) | — | — | — | — |
+| Bastion | `1` | 2 | 4 | 64 | `c02m04` |
+
+
+
+#### Set cluster definition
+
+| Field | Value |
+| :--- | :--- |
+| Compute Infrastructure | `OPENSTACK : iqvia` |
+| Cluster Name | `iqvia-cai` |
+
+Cluster name rules: 3–30 characters; lowercase letters, numbers, and hyphens only; must
+start with a letter and end with a letter or number; no consecutive hyphens.
+
+#### Configure control plane nodes
+
+Under **Control Plane Node** (**Role: Control Plane Nodes**), expand **Required Control
+Plane Node Group 1**:
+
+| Field | Value |
+| :--- | :--- |
+| Instance Flavor | `c8m32` |
+| Node Count | `3` (must be odd: 1, 3, 5…) |
+| Storage Per Node (GB) | `100` |
+
+Persistent storage type (RWO/RWX) is assigned dynamically by the platform.
+
+Leave **Add Control Plane Node Group** untouched — one control plane group is enough.
+
+#### Configure Cloudera AI CPU worker nodes
+
+Under **Worker Capacity** (**Role: Worker Nodes**), expand **Required Cloudera AI CPU
+Nodes**. These nodes run both the Cloudera AI control plane and Cloudera AI workloads.
+
+| Field | Value |
+| :--- | :--- |
+| Instance Flavor | `c16m32` |
+| Node Count | `4` (default resources cover the CAI control plane + workbench) |
+| Storage Per Node (GB) | `200` (Cloudera-recommended minimum for CAI workloads) |
+
+Add **at least 32 CPU cores and 64 GB RAM per planned workbench** on top of the default
+two-node capacity. Increase either **Node Count** or the **Instance Flavor** to meet that
+budget before creating workbenches.
+
+#### Configure Cloudera AI GPU worker nodes (optional)
+
+Leave **Recommended Cloudera AI GPU Nodes** disabled (toggle off) unless the site has GPU
+flavors and a workload that needs them. Enable the toggle to expose the same flavor / node
+count / storage fields for a GPU-backed worker group.
+
+#### Configure the security gateway (bastion)
+
+Under **Security Gateway** (**Role: Bastion**):
+
+| Field | Value |
+| :--- | :--- |
+| Instance Flavor | `c02m04` |
+| Disk Size (GB) | `64` |
+
+#### Set the network CIDR
+
+Wizard section **3. Network Configuration**.
+
+| Field | Value |
+| :--- | :--- |
+| IP Address Range (CIDR) | Leave empty |
+
+AWC allocates the experience cluster network automatically when this field is unset. Only
+enter a CIDR if site policy requires a specific tenant subnet that does not overlap other
+cluster or infrastructure networks.
+
+
+
+
+
+
+== issue 1.
+
+**All Items** 下面什么都没有，完全空白。
+
+
+原因已经查到：**Marketplace 后端同步目录失败，因此没有加载出任何卡片**。
+
+你可以持续查看`awc-console` 日志
+
+```bash
+kubectl -n awc-core logs \
+  -l app.kubernetes.io/name=awc-console \
+  --since=15m \
+  --max-log-requests=10 |
+  grep -Ei 'marketplace catalog|sync cycle'
+```
+
+`awc-console` 日志每分钟重复出现：
+
+```text
+marketplace catalog registry sync failed
+registry=container.repository.cloudera.com/awc/cloudera/awc-marketplace
+error="fetch catalog: fetch: resolve latest:
+container.repository.cloudera.com/awc/cloudera/awc-marketplace/catalog:latest: not found"
+
+marketplace catalog sync cycle complete synced=0 errors=1
+```
+
+这表示当前配置的 OCI 目录制品 `catalog:latest` 没有成功解析，最近的同步周期导入了 **0 个条目**。页面空白与该错误一致。AWC UI 和 console Pod 当前均为 `Running`，所以它们运行正常并不代表 Marketplace 目录已经同步成功。
+
+console 把 MARKETPLACE_REGISTRIES 当成仓库根路径，在后面追加 /catalog。
+
+接下来应确认两件事：
+
+1. `container.repository.cloudera.com/awc/cloudera/awc-marketplace/catalog:latest` 是否是当前 AWC 版本应使用的正确地址和标签。
+2. 使用的仓库账号是否能访问该目录。日志显示 `not found`，但仅凭它不能区分制品不存在、路径或标签错误，还是仓库对无权限访问返回了类似结果。
+
+解决方案：
+
+1. 更新secret: kubectl create secret -n awc-core generic awc-taikun-secrets
+
+2. 滚动重启 awc-console，使得两个新副本读取新配置。
+
+```bash
+sudo kubectl -n awc-core rollout restart deployment/awc-console
+```
+
+```bash
+sudo kubectl -n awc-core rollout status deployment/awc-console \
+  --timeout=120s
+```
+
+kubectl -n awc-core logs \
+  -l app.kubernetes.io/name=awc-console \
+  --since=15m \
+  --max-log-requests=10 |
+  grep -Ei 'marketplace catalog|sync cycle'
+2026/12/04 12:44:56 INFO initial marketplace catalog sync complete synced=46 errors=0
+
+
+
+
+
+

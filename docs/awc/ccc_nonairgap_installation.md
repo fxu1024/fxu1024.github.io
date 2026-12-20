@@ -20,29 +20,33 @@ grand_parent: Anywhere Cloud
 ### 1.1 Layered Cloud Architecture: Kubernetes-Managed OpenStack with VM-Based Kubernetes Clusters
 
 - The architecture uses three Kubernetes layers to separate infrastructure services, cloud management, and application workloads.
-  - CDK infrastructure cluster: Runs on the CCC nodes and hosts OpenStack, Ceph, and supporting infrastructure services. OpenStack manages compute, networking, and storage resources; Nova uses QEMU and libvirt on the compute hosts to run virtual machines.
-  - CSK cloud services cluster: Runs on OpenStack VMs and hosts Cloudera Cloud Factory (CCF) and its supporting services. CCF provides a management interface for cloud resources and projects.
-  - AWC workload cluster: Also runs on OpenStack VMs and hosts the Anywhere Cloud Console, related platform services, and deployed workloads.
+  - CCC infrastructure cluster: Runs on the CCC nodes and hosts OpenStack, Ceph, and supporting infrastructure services. OpenStack manages compute, networking, and storage resources; Nova uses QEMU and libvirt on the compute hosts to run virtual machines.
+  - CCF cloud services cluster: Runs on OpenStack VMs and hosts Cloudera Cloud Factory (CCF) and its supporting services. CCF provides a management interface for cloud resources and projects.
+  - AWC console cluster: Also runs on OpenStack VMs and hosts the Anywhere Cloud Console, related platform services, and deployed workloads.
+  - DS workload cluster: 
 - The clusters share the underlying CCC infrastructure but have distinct roles and lifecycle boundaries. OpenStack connects the VM-based clusters through separate tenant networks and provides external connectivity through Neutron routers and the provider network.
 - This design combines Kubernetes-based management of the infrastructure layer with VM isolation for the upper-layer Kubernetes clusters. The VMs are created by OpenStack and run as QEMU processes on compute hosts; they are not necessarily Kubernetes Pods.
 
 ### 1.2 Prerequisites - checklist
 
-
 - Get the paywall registry credential for accessing the following images. Save as /opt/ccc-installation/creds/paywall.txt.
 
-|Category|Item|Registry|
+|Category|Item|OCIRepository|
 |Cloudera Cloud Core|ccc-lcm|container.repository.cloudera.com/awc/cloudera/ccc-lcm:2.0.0-b.60|
 
+- Provide two deployment manifests for Cloudera Cloud Core to deliver OCI artifacts. Please see [CCC Manifest Model](https://docs.cloudera.com/cloudera-cloud-core/2.0/introduction/topics/ccc-gitops-manifest-model.html).
 
-- OCIRepository/ccc-base-manifest
-  container.repository.cloudera.com/awc/cloudera/ccc-flux-manifest:2.0.0-b.148
+|Manifest  |Scope |OCIRepository|
+|Base manifest |Shared across every site that runs the same release|container.repository.cloudera.com/awc/cloudera/ccc-flux-manifest:2.0.0-b.148|
+|Site manifest |Generated for one site and versioned on every change|ip-10-129-29-27.iopscloud.cloudera.com:5000/awc-site|
 
-  /opt/ccc-installation/state/sites/feng-ccc/gitops-oci-openstack-flux-manifest-lab
+- [VLAN requirements](https://fxu1024.github.io/docs/awc/ccc_installation/#3-update-the-hostname-and-configure-network-interface):
+  - Two upstream networks connect the CCC infrastructure. `COMPUTE_POOL_01_NET` (`10.129.28.0/22`) carries management, Ceph, and VXLAN tunnel traffic through `ens3`. `SE_INTERNAL_NET` (`10.129.80.0/22`) provides external connectivity through `ens8` and `br-ex`; CCC exposes it internally as the flat OpenStack `external-net`.
+  - CCF and AWC use separate OpenStack VXLAN tenant networks. Both use `192.168.101.0/24`, but they have different VNIs and separate HA routers.
 
-https://docs.cloudera.com/cloudera-cloud-core/2.0/introduction/topics/ccc-gitops-manifest-model  
+![](../../assets/images/awc/ccc005.png)
 
-- Provide at least [three virtual machines](https://fxu1024.github.io/docs/awc/ccc_installation/#2-launch-three-openstack-virtual-machines).
+- Provide [six virtual machines](https://fxu1024.github.io/docs/awc/ccc_installation/#2-launch-three-openstack-virtual-machines).
 
 |IP addresss |hostname |OS |description|Hardware Size|
 |10.129.80.140|ip-10-129-80-140.iopscloud.cloudera.com |Centos 8.4|FREEIPA Server|2 vcores, 8GB RAM, 40GB disk|
@@ -52,27 +56,27 @@ https://docs.cloudera.com/cloudera-cloud-core/2.0/introduction/topics/ccc-gitops
 |10.129.29.61|ip-10-129-29-61.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 3|32 vcores, 128GB RAM, 500 GB disk|
 |10.129.31.43|ip-10-129-31-43.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 3|32 vcores, 128GB RAM, 500 GB disk|
 
-- Create the [wildcard records](https://fxu1024.github.io/docs/awc/ccc_installation/#4-manually-create-ccc-dns-records) to covers all service hostnames.
+- Create the [CCC wildcard DNS records](https://fxu1024.github.io/docs/awc/ccc_installation/#4-manually-create-ccc-dns-records) to covers all service hostnames.
 
-- [VLAN requirements](https://fxu1024.github.io/docs/awc/ccc_installation/#3-update-the-hostname-and-configure-network-interface):
-  - Two upstream networks connect the CCC infrastructure. `SE_INTERNAL_NET` (`10.129.80.0/22`) carries management, Ceph, and VXLAN tunnel traffic through `ens3`. `COMPUTE_POOL_01_NET` (`10.129.28.0/22`) provides external connectivity through `ens8` and `br-ex`; CCC exposes it internally as the flat OpenStack `external-net`.
-  - CSK and AWC use separate OpenStack VXLAN tenant networks. Both use `192.168.101.0/24`, but they have different VNIs and separate HA routers.
+- Enable Passwordless SSH.
 
-![](../../assets/images/awc/ccc005.png)
+- Prepare data disks for Rook Ceph OSD discovery.
 
-- [Self-signed wildcard certificates](https://fxu1024.github.io/docs/awc/ccc_installation/#15-pre-create-openstack-tls-secrets-during-the-flux-stage):
+- Set kernel sysctl settings on all nodes.
 
-最终需要使用的三个文件：
+- Create [certificate authority and the endpoint certificates](https://fxu1024.github.io/docs/awc/ccc_installation/#15-pre-create-openstack-tls-secrets-during-the-flux-stage):
 
 ```
 /opt/private-ca/
 ├── ca.crt       # Root CA Certificate
 ├── ccc.crt      # Wildcard Certificate
-└── ccc.key      # Wildcard Private Key
+├── ccc.key      # Wildcard Private Key
+├── lcm.crt      # Life Cycle Manager's host certificate
+└── lcm.key      # Life Cycle Manager's host private key
 ```
 
-### 1.3 Prerequisites - Openstack Virtual Machines
 
+### 1.3 Prerequisites - Openstack Virtual Machines
 
 - Get environment variables directly from the OpenStack Dashboard (Horizon) under Access & Security > Openstack RC.
 
@@ -91,137 +95,131 @@ https://docs.cloudera.com/cloudera-cloud-core/2.0/introduction/topics/ccc-gitops
   - *--port*: Connects the instance to a pre-created Neutron network port (osft-nw-port-10-129-80-144).
   - *feng-ccc1*: Specify the display name of the new virtual machine.
 
-  ```bash
-  openstack server create \
-    --image GOES-ubuntu-24.04 \
-    --flavor  r2.2xlarge \
-    --security-group default \
-    --availability-zone CLOUD \
-    --key-name feng-keypair \
-    --property group=602829f3-78eb-45e8-8cc2-e570f8be5378 \
-    --boot-from-volume 200  \
-    --port osft-nw-port-10-129-80-142 \
-    feng-ccc1
-  ```
+```bash
+openstack server create \
+  --image GOES-ubuntu-24.04 \
+  --flavor  r2.2xlarge \
+  --security-group default \
+  --availability-zone CLOUD \
+  --key-name feng-keypair \
+  --property group=602829f3-78eb-45e8-8cc2-e570f8be5378 \
+  --boot-from-volume 200  \
+  --port osft-nw-port-10-129-80-142 \
+  feng-ccc1
+```
 
 - Create 5 Cinder block storage volumes (`feng-ccc1` ~ `feng-ccc5`) using the OpenStack CLI.
 
-  ```bash
-  openstack volume create \
-    --size 500 \
-    --availability-zone nova \
-    --non-bootable \
-    --read-write \
-    feng-ccc1
-  ```
+```bash
+openstack volume create \
+  --size 500 \
+  --availability-zone nova \
+  --non-bootable \
+  --read-write \
+  feng-ccc1
+```
 
 - Attache the volume (`feng-ccc1` ~ `feng-ccc5`) to the running instance.
 
-  ```bash
-  openstack server add volume \
-    --device '/dev/vdb' \
-    feng-ccc1   \
-    feng-ccc1
-  ```
+```bash
+openstack server add volume \
+  --device '/dev/vdb' \
+  feng-ccc1   \
+  feng-ccc1
+```
 
 - Attache an additional virtual network interface (NIC) to the running instance (`feng-ccc1` ~ `feng-ccc5`).
 
-  ```bash
-  openstack server add network feng-ccc1 COMPUTE_POOL_01_NET
-  ```
+```bash
+openstack server add network feng-ccc1 COMPUTE_POOL_01_NET
+```
 
 ![](../../assets/images/awc/ccc002.png)
 
 - Get MAC Address of the additional virtual network interface (`feng-ccc1` ~ `feng-ccc5`).
 
-  ```bash
-  openstack port list \
-    --server feng-ccc1 \
-    --network COMPUTE_POOL_01_NET \
-    -c "MAC Address"
-  ```
-  ```text
-  +-------------------+
-  | MAC Address       |
-  +-------------------+
-  | fa:16:3e:13:dd:26 |
-  +-------------------+
-  ```
+```bash
+openstack port list \
+  --server feng-ccc1 \
+  --network COMPUTE_POOL_01_NET \
+  -c "MAC Address"
+```
+```text
++-------------------+
+| MAC Address       |
++-------------------+
+| fa:16:3e:13:dd:26 |
++-------------------+
+```
 
 
-### 1.3 Prerequisites - CCC DNS records
+### 1.3 Prerequisites - CCC wildcard DNS records
 
 - Log in to the FreeIPA Server and add A records using the `ipa` command
 
-  ```bash
-  ssh centos@ip-10-129-80-140.iopscloud.cloudera.com
-  ```
-  
-  ```bash  
-  ipa dnszone-del iopscloud.cloudera.com.
-  ipa dnszone-del 80.129.10.in-addr.arpa.
-  ipa dnszone-del 28.129.10.in-addr.arpa.  
-  ipa dnszone-add iopscloud.cloudera.com.
-  ipa dnszone-add --name-from-ip=10.129.28.0/22
-  ipa dnszone-add --name-from-ip=10.129.80.0/24
-  ipa dnsrecord-add iopscloud.cloudera.com. ip-10-129-80-140 --a-rec  10.129.80.140 --a-create-reverse    
-  ipa dnsrecord-add iopscloud.cloudera.com. ip-10-129-29-27 --a-rec  10.129.29.27 --a-create-reverse  
-  ipa dnsrecord-add iopscloud.cloudera.com. ip-10-129-30-253 --a-rec 10.129.30.253 --a-create-reverse
-  ipa dnsrecord-add iopscloud.cloudera.com. ip-10-129-28-82 --a-rec  10.129.28.82 --a-create-reverse
-  ipa dnsrecord-add iopscloud.cloudera.com. ip-10-129-29-61 --a-rec  10.129.29.61 --a-create-reverse
-  ipa dnsrecord-add iopscloud.cloudera.com. ip-10-129-31-43 --a-rec  10.129.31.43 --a-create-reverse
-  ipa dnszone-add ccc.ecscloud.iopscloud.cloudera.com.
-  ipa dnsrecord-add ccc.ecscloud.iopscloud.cloudera.com. '*' --a-rec={10.129.29.27,10.129.30.253,10.129.28.82}
-  ```
+```bash
+ssh centos@ip-10-129-80-140.iopscloud.cloudera.com
+```
 
+```bash  
+ipa dnszone-del iopscloud.cloudera.com.
+ipa dnszone-del 80.129.10.in-addr.arpa.
+ipa dnszone-del 28.129.10.in-addr.arpa.  
+ipa dnszone-add iopscloud.cloudera.com.
+ipa dnszone-add --name-from-ip=10.129.28.0/22
+ipa dnszone-add --name-from-ip=10.129.80.0/24
+# Every node
+ipa dnsrecord-add iopscloud.cloudera.com. ip-10-129-80-140 --a-rec  10.129.80.140 --a-create-reverse    
+ipa dnsrecord-add iopscloud.cloudera.com. ip-10-129-29-27 --a-rec  10.129.29.27 --a-create-reverse  
+ipa dnsrecord-add iopscloud.cloudera.com. ip-10-129-30-253 --a-rec 10.129.30.253 --a-create-reverse
+ipa dnsrecord-add iopscloud.cloudera.com. ip-10-129-28-82 --a-rec  10.129.28.82 --a-create-reverse
+ipa dnsrecord-add iopscloud.cloudera.com. ip-10-129-29-61 --a-rec  10.129.29.61 --a-create-reverse
+ipa dnsrecord-add iopscloud.cloudera.com. ip-10-129-31-43 --a-rec  10.129.31.43 --a-create-reverse
+# base_domain
+ipa dnszone-add ccc.ecscloud.iopscloud.cloudera.com.
+# IP addresses of the three control plane nodes
+ipa dnsrecord-add ccc.ecscloud.iopscloud.cloudera.com. '*' --a-rec={10.129.29.27,10.129.30.253,10.129.28.82}
+```
 - Wildcard covers all service hostnames (`keystone.ccc...`, `horizon.ccc...`, etc.). No separate **`A`** record is required for the apex `ccc.ecscloud.iopscloud.cloudera.com`.
 
-- 配置公司的 DNS Server 作为 Global Forwarder：
+- Configure the corporate DNS server as a global forwarder:
 
+```bash 
 ipa dnsconfig-mod \
   --forwarder=172.17.64.15 \
   --forward-policy=only
 
-[root@ip-10-129-80-140 ~]# ipa dnsconfig-show
-  Global forwarders: 172.17.64.15
-  Forward policy: only
-  IPA DNS servers: ip-10-129-80-140.iopscloud.cloudera.com
-
-
+ipa dnsconfig-show
+```
 
 
 ### 1.4 Prerequisites - Configure network interface and Update the hostname
 
-- Configure an additional network interface (using Netplan) and rename it predictably to `ens8` for VLAN trunks. Update `feng-ccc1` through `feng-ccc3` in sequence.
+|Network  |CIDR  |Used for|
+|COMPUTE_POOL_01_NET |10.129.28.0/22  |CCC Management / VXLAN|
+|SE_INTERNAL_NET |10.129.80.0/22  |OVS br-ex / External Network|
 
-  ```bash
-  ssh ubuntu@feng-ccc1
-  ```
 
-# 配置目标如下：
-网络  CIDR  用途
-COMPUTE_POOL_01_NET 10.129.28.0/22  CCC Management / VXLAN
-SE_INTERNAL_NET 10.129.80.0/22  OVS br-ex / External Network
+- Configure an additional network interface (using Netplan) and rename it predictably to `ens8` for VLAN trunks. Update `feng-ccc1` through `feng-ccc5` in sequence.
 
-https://docs.openvswitch.org/en/stable/faq/issues/
-根据 Open vSwitch 官方文档，加入 OVS Bridge 的物理网卡不应该直接配置 IP 地址。如果宿主机需要使用该网络的 IP 地址，应将 IP 地址配置在 OVS Bridge 的内部接口上，而不是物理网卡上。
+```bash
+ssh ubuntu@feng-ccc1
+```
 
-# 禁用 cloud-init 网络自动配置
-  
-  ```bash
+```bash
+# Disable automatic network configuration by cloud-init  
 sudo tee /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg <<'EOF'
 network: {config: disabled}
 EOF
-  ```
 
-# 保持/etc/netplan/目录为空
+# Keep the /etc/netplan/ directory empty
 sudo mv /etc/netplan/50-cloud-init.yaml /tmp/50-cloud-init.yaml.bak 
 ls /etc/netplan/
 
-# 创建统一的 Netplan 配置
+# Create a unified Netplan configuration
+# According to the [Open vSwitch documentation](https://docs.openvswitch.org/en/stable/faq/issues/), physical network interfaces added to an OVS bridge should not have IP addresses configured directly on them. If the host machine requires an IP address on that network, the IP address should be configured on an internal interface of the OVS bridge, rather than on the physical network interface itself.
 export ens3_mac="fa:16:3e:be:54:22"
 export ens8_mac="fa:16:3e:4d:69:d6"
-
 sudo tee /etc/netplan/60-ccc-network.yaml <<EOF
 network:
   version: 2
@@ -253,290 +251,317 @@ network:
 EOF
 
 sudo chmod 600 /etc/netplan/60-ccc-network.yaml
-  
 sudo netplan generate
 sudo netplan get
 sudo reboot
-  ```
+```
 
+- Verify on each host (`feng-ccc1` ~ `feng-ccc5`) after rebooting.
 
-先在 feng-ccc1 上确认公司 DNS 可以正常访问：
+```bash
+# First, verify on feng-ccc1 that the corporate DNS is accessible:
 dig @172.17.64.15 container.repository.cloudera.com
+# Expected result: 
+# ;; flags: qr rd ra; QUERY: 1, ANSWER: 4, AUTHORITY: 0, ADDITIONAL: 1
 
-;; flags: qr rd ra; QUERY: 1, ANSWER: 4, AUTHORITY: 0, ADDITIONAL: 1
-
-然后通过 FreeIPA 查询外部域名：
+# Then, query the external domain via FreeIPA:
 dig @10.129.80.140 container.repository.cloudera.com
+# Expected result: 
+# ;; flags: qr rd ra; QUERY: 1, ANSWER: 4, AUTHORITY: 0, ADDITIONAL: 1
 
-;; flags: qr rd ra; QUERY: 1, ANSWER: 4, AUTHORITY: 0, ADDITIONAL: 1
-
-测试自定义域名：
+# Query custom domain:
 dig @10.129.80.140 console.ccc.ecscloud.iopscloud.cloudera.com
+# Expected result:
+# ;; flags: qr aa rd; QUERY: 1, ANSWER: 3, AUTHORITY: 1, ADDITIONAL: 2
 
-;; flags: qr aa rd; QUERY: 1, ANSWER: 3, AUTHORITY: 1, ADDITIONAL: 2
-
-测试反向解析：
+# Query reverse lookup:
 dig @10.129.80.140 -x 10.129.29.27
+# Expected result:
+# ;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 1, ADDITIONAL: 2
+```
 
-;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 1, ADDITIONAL: 2
+- Use standardized hostnames(i.e. `ip-<ipv4 address>.iopscloud.cloudera.com`). Update `feng-ccc1` through `feng-ccc5` in sequence.
 
+```bash
+ssh ubuntu@feng-ccc1
+```
 
-- Use standardized hostnames(i.e. `ip-<ipv4 address>.iopscloud.cloudera.com`). Update `feng-ccc1` through `feng-ccc3` in sequence.
-
-  ```bash
-  ssh ubuntu@feng-ccc1
-  ```
-
-  ```bash    
-  sudo -i
-  hostnamectl set-hostname ip-10-129-29-27.iopscloud.cloudera.com
-  ```
+```bash    
+sudo -i
+hostnamectl set-hostname ip-10-129-29-27.iopscloud.cloudera.com
+```
 
 ### 1.4 Prerequisites - Enable Passwordless SSH
 
-- 先检查MAC上的原始私钥能否免密登录，然后将其复制到`feng-ccc1`的相同目录。
+- First, verify that the original private key on your Mac allows for passwordless login, then copy it to the corresponding directory on `feng-ccc1`.
 
+```bash
 ssh -i ~/.ssh/openstack.pem \
   -o IdentitiesOnly=yes \
   ubuntu@feng-ccc
+```
+
+- Run on `feng-ccc1` as **`ubuntu`**. 
+
+```bash
+ssh ubuntu@feng-ccc1
+```
+
+- Since using the `ubuntu` or `root` user is prohibited when creating an AWC cluster, it is necessary to create a `feng` user and grant it `sudo` privileges.
+- Run as **`ubuntu`** on node `feng-ccc1`. Uses `/root/.ssh/id_ed25519` for the CCC installer and for **`feng@`** SSH to cluster nodes (create the key only if missing).
+
+- Create the `feng` user on all nodes**
+
+```bash
+BOOTSTRAP_KEY="/home/ubuntu/.ssh/openstack.pem"
+SSH_OPTS=(-o StrictHostKeyChecking=accept-new)
+NODES=(
+  ip-10-129-29-27.iopscloud.cloudera.com 
+  ip-10-129-30-253.iopscloud.cloudera.com 
+  ip-10-129-28-82.iopscloud.cloudera.com 
+  ip-10-129-29-61.iopscloud.cloudera.com 
+  ip-10-129-31-43.iopscloud.cloudera.com 
+)
+
+TARGET_USER="feng"
+NODE1="${NODES[0]}"
+
+for node in "${NODES[@]}"; do
+  echo "=== Creating ${TARGET_USER} on ${node} ==="
+
+  ssh -i "${BOOTSTRAP_KEY}" "${SSH_OPTS[@]}" \
+    "ubuntu@${node}" "
+      set -e
+
+      # Create user if it does not exist
+      if ! id ${TARGET_USER} >/dev/null 2>&1; then
+        sudo useradd -m -s /bin/bash ${TARGET_USER}
+      fi
+
+      # Add user to sudo group
+      sudo usermod -aG sudo ${TARGET_USER}
+
+      # Configure passwordless sudo
+      echo '${TARGET_USER} ALL=(ALL:ALL) NOPASSWD:ALL' |
+        sudo tee /etc/sudoers.d/99-${TARGET_USER} >/dev/null
+
+      sudo chmod 440 /etc/sudoers.d/99-${TARGET_USER}
+
+      # Validate sudoers configuration
+      sudo visudo -cf /etc/sudoers.d/99-${TARGET_USER}
+
+      # Create SSH directory
+      sudo install -d -m 700 \
+        -o ${TARGET_USER} \
+        -g \$(id -gn ${TARGET_USER}) \
+        /home/${TARGET_USER}/.ssh
+
+      # Verify user and group membership
+      id ${TARGET_USER}
+    "
+done
+```
 
 
-- Run on `feng-ccc1` as **`ubuntu`**. The key lives on node 1 instead of a laptop. The first `ssh-copy-id` to each host may ask for the **`ubuntu`** password.
+- Get the public key for the root user on the Node `feng-ccc1`.
 
-  ```bash
-  ssh ubuntu@feng-ccc1
-  ```
-  
-  ```bash  
-  BOOTSTRAP_KEY="$HOME/.ssh/openstack.pem"
-  SSH_OPTS=(
-    -o StrictHostKeyChecking=accept-new
-    -o ConnectTimeout=10
-    -o IdentitiesOnly=yes
-    -o IdentityFile="${BOOTSTRAP_KEY}"
-  )
+```bash
+ROOT_PUB_KEY=$(
+  ssh -i "${BOOTSTRAP_KEY}" "${SSH_OPTS[@]}" \
+    "ubuntu@${NODE1}" \
+    "sudo cat /root/.ssh/id_ed25519.pub"
+)
 
-  NODES=(
-    ip-10-129-29-27.iopscloud.cloudera.com 
-    ip-10-129-30-253.iopscloud.cloudera.com 
-    ip-10-129-28-82.iopscloud.cloudera.com 
-    ip-10-129-29-61.iopscloud.cloudera.com 
-    ip-10-129-31-43.iopscloud.cloudera.com 
-  )
+if [ -z "${ROOT_PUB_KEY}" ]; then
+  echo "ERROR: Failed to retrieve SSH public key"
+  exit 1
+fi
 
-  if [ -f "${HOME}/.ssh/id_ed25519" ]; then
-    SSH_KEY="${HOME}/.ssh/id_ed25519"
-  elif [ -f "${HOME}/.ssh/id_rsa" ]; then
-    SSH_KEY="${HOME}/.ssh/id_rsa"
-  else
-    SSH_KEY="${HOME}/.ssh/id_ed25519"
-    ssh-keygen -t ed25519 -f "${SSH_KEY}" -N ""
-  fi
-  
-  for node in "${NODES[@]}"; do
-    echo "=== Copying SSH key to ${node} ==="
-    ssh-copy-id -f -i "${SSH_KEY}.pub" "${SSH_OPTS[@]}" "ubuntu@${node}"
-  done
-  
-  for node in "${NODES[@]}"; do
-    echo "=== Verifying SSH to ${node} ==="
-    ssh -i "${SSH_KEY}" "${SSH_OPTS[@]}" -o BatchMode=yes \
+echo "${ROOT_PUB_KEY}"
+```
+
+- Distribute the public key to all nodes. This also includes the Node `feng-ccc1` itself, allowing the `root` user on Node `feng-ccc1` to SSH into `feng` without a password.
+
+```bash
+for node in "${NODES[@]}"; do
+  echo "=== Installing SSH public key on ${node} ==="
+
+  printf '%s\n' "${ROOT_PUB_KEY}" |
+    ssh -i "${BOOTSTRAP_KEY}" "${SSH_OPTS[@]}" \
       "ubuntu@${node}" \
-      "echo Successfully connected to \$(hostname -f 2>/dev/null || hostname)"
-  done
-  ```
+      "sudo -H -u ${TARGET_USER} bash -c '
+        umask 077
+        touch ~/.ssh/authorized_keys
 
-- Run on `feng-ccc1` as **`ubuntu`**. The first `ssh -t` to each node may ask for the **`ubuntu`** password.
+        while IFS= read -r key; do
+          grep -qxF \"\$key\" ~/.ssh/authorized_keys ||
+            printf \"%s\n\" \"\$key\" >> ~/.ssh/authorized_keys
+        done
 
-  ```bash
+        chmod 600 ~/.ssh/authorized_keys
+      '"
+done
+```
 
-  SSH_OPTS=(-o StrictHostKeyChecking=accept-new)
-  NODES=(
-    ip-10-129-29-27.iopscloud.cloudera.com 
-    ip-10-129-30-253.iopscloud.cloudera.com 
-    ip-10-129-28-82.iopscloud.cloudera.com 
-    ip-10-129-29-61.iopscloud.cloudera.com 
-    ip-10-129-31-43.iopscloud.cloudera.com 
-  )
+- Verify passwordless login from the Node `feng-ccc1`.
 
-  for node in "${NODES[@]}"; do
-    echo "=== Enabling passwordless sudo on ${node} ==="
-    ssh -t "ubuntu@${node}" "printf '%s\n' 'ubuntu ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/ubuntu >/dev/null && sudo chmod 0440 /etc/sudoers.d/ubuntu && sudo visudo -cf /  etc/sudoers.d/ubuntu"
-  
-    echo "=== Verifying passwordless sudo on ${node} ==="
-    ssh "ubuntu@${node}" "sudo -n true && echo \"PASS passwordless sudo works on \$(hostname -f 2>/dev/null || hostname)\""
-  done
-  ```
+```bash
+for node in "${NODES[@]}"; do
+  echo "=== Verifying root -> feng@${node} ==="
+
+  sudo -n -H -u root ssh \
+    -F /dev/null \
+    -i /root/.ssh/id_ed25519 \
+    -o IdentitiesOnly=yes \
+    -o IdentityAgent=none \
+    -o BatchMode=yes \
+    -o StrictHostKeyChecking=accept-new \
+    -o ConnectTimeout=10 \
+    "feng@${node}" \
+    'set -e
+     echo "Hostname: $(hostname -f)"
+     echo "SSH user: $(whoami)"
+     echo "Sudo user: $(sudo -n whoami)"
+     test "$(whoami)" = "feng"
+     test "$(sudo -n id -u)" = "0"' \
+    && echo "=== SUCCESS: ${node} ===" \
+    || echo "=== FAILED: ${node} ==="
+
+  echo
+done
+```
 
 ### 1.5 Prerequisites - Prepare data disks for Rook Ceph OSD discovery
 
 - Each node has 500GB data disks. Use the `/dev/vdb` (kernel names differ per node).
 
-  ```bash
-  for node in "${NODES[@]}"; do
-    echo "=== ${node} ==="
-    ssh -o BatchMode=yes "ubuntu@${node}" "device='/dev/vdb'
-        set -e
-        if [ ! -e \"\${device}\" ]; then
-          echo \"ERROR: \${device} does not exist on ${node}\" >&2
-          exit 1
-        fi
-        if sudo lsblk -no MOUNTPOINT \"\${device}\" | grep -q .; then
-          echo \"ERROR: \${device} has a mounted filesystem; refusing to wipe\" >&2
-          exit 1
-        fi
-        sudo sgdisk --zap-all \"\${device}\"
-        sudo partprobe \"\${device}\" || true
-      "
-  done
-  ```
+```bash
+for node in "${NODES[@]}"; do
+  echo "=== ${node} ==="
+  ssh -o BatchMode=yes "ubuntu@${node}" "device='/dev/vdb'
+      set -e
+      if [ ! -e \"\${device}\" ]; then
+        echo \"ERROR: \${device} does not exist on ${node}\" >&2
+        exit 1
+      fi
+      if sudo lsblk -no MOUNTPOINT \"\${device}\" | grep -q .; then
+        echo \"ERROR: \${device} has a mounted filesystem; refusing to wipe\" >&2
+        exit 1
+      fi
+      sudo sgdisk --zap-all \"\${device}\"
+      sudo partprobe \"\${device}\" || true
+    "
+done
+```
 
 ### 1.6 Prerequisites - Set kernel sysctl settings on all nodes
 
-- update sysctl parameters
+- update sysctl parameters.
 
-  ```bash
-  for node in "${NODES[@]}"; do
-    echo "=== ${node} ==="
-    ssh "ubuntu@${node}" "sudo tee /etc/sysctl.d/10-cldr-sysctl.conf >/dev/null <<'EOF'
-  fs.file-max=2000000
-  fs.inotify.max_user_instances=100000
-  fs.inotify.max_user_watches=100000
-  fs.inotify.max_queued_events=524288
-  net.ipv4.tcp_mtu_probing=1
+```bash
+for node in "${NODES[@]}"; do
+  echo "=== ${node} ==="
+  ssh "ubuntu@${node}" "sudo tee /etc/sysctl.d/10-cldr-sysctl.conf >/dev/null <<'EOF'
+fs.file-max=2000000
+fs.inotify.max_user_instances=100000
+fs.inotify.max_user_watches=100000
+fs.inotify.max_queued_events=524288
+net.ipv4.tcp_mtu_probing=1
 EOF
-  sudo sysctl -p /etc/sysctl.d/10-cldr-sysctl.conf >/dev/null && echo applied"
-  done
-  ```
+sudo sysctl -p /etc/sysctl.d/10-cldr-sysctl.conf >/dev/null && echo applied"
+done
+```
 
-- Apply KVM device permissions udev rule
+- Apply KVM device permissions udev rule. Note that the kvm group ID is `34`.
 
-  ```bash
-  for node in "${NODES[@]}"; do
-    echo "=== ${node} ==="
-    ssh "ubuntu@${node}" "sudo tee /etc/udev/rules.d/99-cldr-udev.rules >/dev/null <<'EOF'
-  KERNEL==\"kvm\", OWNER=\"root\", GROUP=\"34\", MODE=\"0660\"
+```bash
+for node in "${NODES[@]}"; do
+  echo "=== ${node} ==="
+  ssh "ubuntu@${node}" "sudo tee /etc/udev/rules.d/99-cldr-udev.rules >/dev/null <<'EOF'
+KERNEL==\"kvm\", OWNER=\"root\", GROUP=\"34\", MODE=\"0660\"
 EOF
-  sudo udevadm control --reload-rules && sudo udevadm trigger --sysname-match=kvm && echo applied"
-  done
-  ```
+sudo udevadm control --reload-rules && sudo udevadm trigger --sysname-match=kvm && echo applied"
+done
+```
 
 - Disable 5-level paging by adding `no5lvl` to the GRUB kernel boot parameters. This change **requires a host reboot to take effect**. 
 
-  ```bash
-  for node in "${NODES[@]}"; do
-    echo "=== ${node} ==="
-  
-    ssh "ubuntu@${node}" 'sudo bash -s' <<'EOF'
-  set -e
-  
-  # Back up the original configuration only once
-  if [ ! -f /etc/default/grub.before-no5lvl ]; then
-      cp -a /etc/default/grub /etc/default/grub.before-no5lvl
-  fi
-  
-  # Append no5lvl if it does not already exist
-  if ! grep -Eq '^GRUB_CMDLINE_LINUX="([^"]* )?no5lvl( [^"]*)?"' /etc/default/grub; then
-      sed -i '/^GRUB_CMDLINE_LINUX="/ {
-          s/""$/"no5lvl"/
-          / no5lvl"$/! {
-              /="no5lvl"$/! s/"$/ no5lvl"/
-          }
-      }' /etc/default/grub
-  fi
-  
-  # Verify the configuration
-  grep '^GRUB_CMDLINE_LINUX=' /etc/default/grub
-  
-  # Regenerate GRUB configuration
-  update-grub
+```bash
+for node in "${NODES[@]}"; do
+  echo "=== ${node} ==="
+
+  ssh "ubuntu@${node}" 'sudo bash -s' <<'EOF'
+set -e
+
+# Back up the original configuration only once
+if [ ! -f /etc/default/grub.before-no5lvl ]; then
+    cp -a /etc/default/grub /etc/default/grub.before-no5lvl
+fi
+
+# Append no5lvl if it does not already exist
+if ! grep -Eq '^GRUB_CMDLINE_LINUX="([^"]* )?no5lvl( [^"]*)?"' /etc/default/grub; then
+    sed -i '/^GRUB_CMDLINE_LINUX="/ {
+        s/""$/"no5lvl"/
+        / no5lvl"$/! {
+            /="no5lvl"$/! s/"$/ no5lvl"/
+        }
+    }' /etc/default/grub
+fi
+
+# Verify the configuration
+grep '^GRUB_CMDLINE_LINUX=' /etc/default/grub
+
+# Regenerate GRUB configuration
+update-grub
 EOF
-  
-    if [ $? -eq 0 ]; then
-      echo "=== ${node}: SUCCESS ==="
-    else
-      echo "=== ${node}: FAILED ==="
-    fi
-  done
+
+  if [ $? -eq 0 ]; then
+    echo "=== ${node}: SUCCESS ==="
+  else
+    echo "=== ${node}: FAILED ==="
+  fi
+done
 ```
 
-- Reboot all three nodes **one at a time**. Wait for each node to come back before.
+- Reboot all nodes **one at a time**. Wait for each node to come back before.
 - After rebooting, verify that 5-level paging (`la57`) is no longer active by running:
 
-  ```bash
-  for node in "${NODES[@]}"; do
-    echo "=== ${node} ==="
-    ssh "ubuntu@${node}" \
-      'if grep -qw no5lvl /proc/cmdline; then
-         echo "no5lvl: ENABLED"
-       else
-         echo "no5lvl: NOT ENABLED"
-       fi'
-  done
-  ```
+```bash
+for node in "${NODES[@]}"; do
+  echo "=== ${node} ==="
+  ssh "ubuntu@${node}" \
+    'if grep -qw no5lvl /proc/cmdline; then
+       echo "no5lvl: ENABLED"
+     else
+       echo "no5lvl: NOT ENABLED"
+     fi'
+done
+```
 
 
-
-### 1.7 Prerequisites - Distribute installer SSH key to all nodes
-
-- Run as **`root`** on node `feng-ccc1`. Uses `/root/.ssh/id_ed25519` for the CCC installer
-and for **`ubuntu@`** SSH to cluster nodes (create the key only if missing).
-
-  ```bash
-  SSH_KEY=/root/.ssh/id_ed25519
-  KNOWN_HOSTS=/root/.ssh/known_hosts
-
-  BOOTSTRAP_KEY="/home/ubuntu/.ssh/id_ed25519"
-  SSH_OPTS=(
-    -o StrictHostKeyChecking=accept-new
-    -o ConnectTimeout=10
-    -o IdentitiesOnly=yes
-    -o IdentityFile="${BOOTSTRAP_KEY}"
-  )
-
-  NODES=(
-    ip-10-129-29-27.iopscloud.cloudera.com 
-    ip-10-129-30-253.iopscloud.cloudera.com 
-    ip-10-129-28-82.iopscloud.cloudera.com 
-    ip-10-129-29-61.iopscloud.cloudera.com 
-    ip-10-129-31-43.iopscloud.cloudera.com 
-  )
-
-  if [ ! -f "${SSH_KEY}" ]; then
-    ssh-keygen -t ed25519 -f "${SSH_KEY}" -N ""
-  fi
-  
-  for node in "${NODES[@]}"; do
-    ssh-keygen -R "${node}" -f "${KNOWN_HOSTS}" 2>/dev/null || true
-    echo "=== Copying ${SSH_KEY}.pub to ${node} ==="
-    ssh-copy-id -f -i "${SSH_KEY}.pub" "${SSH_OPTS[@]}" "ubuntu@${node}"
-  done
-  ```
-
-### 1.8 Prerequisites - Certificate authority and the endpoint certificates
+### 1.7 Prerequisites - Certificate authority and the endpoint certificates
 
 
-#### 1.8.1  Generate a self-signed certificate authority
+#### 1.7.1  Generate a self-signed certificate authority
 
-- On node `feng-ccc1` as **`ubuntu`**, switch to **`root`**. All subsequent commands run as
-**`root`** on node `feng-ccc1` unless noted.
+- An environment that has no public DNS can use [a self-signed certificate authority](https://docs.cloudera.com/cloudera-cloud-core/2.0/prerequisites/topics/ccc-preparing-private-ca-airgapped.html) instead of ACME validation. cert-manager requires an X.509 version 3 certificate that carries the basicConstraints and keyUsage extensions. 
 
-- An environment that has no public DNS uses a self-signed certificate authority instead of ACME validation. cert-manager requires an X.509 version 3 certificate that carries the basicConstraints and keyUsage extensions. 
-https://docs.cloudera.com/cloudera-cloud-core/2.0/prerequisites/topics/ccc-preparing-private-ca-airgapped.html
+- On node `feng-ccc1` as **`ubuntu`**, switch to **`root`**. All subsequent commands run as **`root`** on node `feng-ccc1` unless noted.
 
-- Run as **`root`** on node `feng-ccc1`. The openssl req -x509 command produces a version 1 certificate with no extensions, so generate the certificate from a configuration file. The configuration file also avoids the -addext option, which some LibreSSL builds do not provide.
+- Generate the certificate authority private key.
 
-  - Generate the certificate authority private key.
-
+```bash
 mkdir -p /opt/private-ca
 cd /opt/private-ca
 
 umask 077
 
 openssl genrsa -out ca.key 4096
+```
 
-  - Create the certificate configuration file.
+- Create the certificate configuration file.
 
+```bash
 cat > ca.cnf <<'EOF'
 [req]
 distinguished_name = dn
@@ -552,9 +577,11 @@ keyUsage               = critical,digitalSignature,keyCertSign,cRLSign
 subjectKeyIdentifier   = hash
 authorityKeyIdentifier = keyid:always
 EOF
+```
 
-  - Generate the version 3 certificate authority certificate, which is valid for 10 years.
+- Generate the version 3 certificate authority certificate, which is valid for 10 years.
 
+```bash
 openssl req -x509 -new -nodes -key ca.key -sha256 -days 3650 \
   -config ca.cnf -extensions v3_ca -out ca.crt
 
@@ -562,22 +589,23 @@ openssl req -x509 -new -nodes -key ca.key -sha256 -days 3650 \
 
 openssl x509 -in ca.crt -noout -text \
   | grep -A1 -E 'Version:|Basic Constraints|Key Usage'
+```
 
-  - The verification command returns Version: 3, X509v3 Basic Constraints: critical CA:TRUE, and X509v3 Key Usage: critical Digital Signature, Certificate Sign, CRL Sign.
+- The verification command returns Version: 3, X509v3 Basic Constraints: critical CA:TRUE, and X509v3 Key Usage: critical Digital Signature, Certificate Sign, CRL Sign.
 
 
-#### 1.8.2  将 Root CA 导入所有节点
+#### 1.7.2 Import the Root CA to all nodes 
 
-- 这是解决 `x509: certificate signed by unknown authority` 的关键步骤。
+- This is the key step for resolving `x509: certificate signed by unknown authority`.
 
-  ```bash
-  NODES=(
-    ip-10-129-29-27.iopscloud.cloudera.com 
-    ip-10-129-30-253.iopscloud.cloudera.com 
-    ip-10-129-28-82.iopscloud.cloudera.com 
-    ip-10-129-29-61.iopscloud.cloudera.com 
-    ip-10-129-31-43.iopscloud.cloudera.com 
-  )
+```bash
+NODES=(
+  ip-10-129-29-27.iopscloud.cloudera.com 
+  ip-10-129-30-253.iopscloud.cloudera.com 
+  ip-10-129-28-82.iopscloud.cloudera.com 
+  ip-10-129-29-61.iopscloud.cloudera.com 
+  ip-10-129-31-43.iopscloud.cloudera.com 
+)
   
 CA_FILE="/opt/private-ca/ca.crt"
 FIRST_NODE="${NODES[0]}"
@@ -601,45 +629,27 @@ for node in "${NODES[@]}"; do
     "
   fi
 done
-  ```
-
-- Ubuntu 会更新系统 CA Trust Store：
-
-```
-/etc/ssl/certs/ca-certificates.crt
 ```
 
+- The above command `update-ca-certificates` updates the system CA Trust Store: **`/etc/ssl/certs/ca-certificates.crt`**.
 
 
-Set the following values in bootstrap.env when you run the installer from the container image, where the paths are the mount points inside the container:
 
-DNS_PROVIDER=selfsigned
-CA_CERT_FILE=/opt/ccc-installation/tls/ca.crt
-CA_KEY_FILE=//opt/ccc-installation/tls/ca.key
+#### 1.7.3  Generate CCC and CCF wildcard certificates
 
+- Use a single certificate that includes two wildcard domains. 
 
-#### 1.8.3  生成 CCC 和 CCF 通配符证书
-
-这里采用一张证书包含两个通配符域名的方式。
-
-生成服务端私钥：
-
-```
+```bash
+# Generate the server-side private key:
 openssl genrsa -out ccc.key 2048
-```
 
-生成 CSR：
-
-```
+# Generate the CSR：
 openssl req -new \
   -key ccc.key \
   -out ccc.csr \
   -subj "/CN=*.ccc.ecscloud.iopscloud.cloudera.com"
-```
 
-创建证书扩展配置：
-
-```
+# Create certificate extension configuration:
 cat > ccc.ext <<'EOF'
 basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature,keyEncipherment
@@ -654,13 +664,9 @@ DNS.2=*.ccf.ecscloud.iopscloud.cloudera.com
 DNS.3=ccc.ecscloud.iopscloud.cloudera.com
 DNS.4=ccf.ecscloud.iopscloud.cloudera.com
 EOF
-```
 
-这里额外增加了 CCC 和 CCF 的非通配符域名，避免访问根域名时发生证书域名不匹配的问题。
 
-使用 Root CA 签发证书：
-
-```
+# Issue certificates using a Root CA:
 openssl x509 -req \
   -in ccc.csr \
   -CA ca.crt \
@@ -670,11 +676,9 @@ openssl x509 -req \
   -days 365 \
   -sha256 \
   -extfile ccc.ext
-```
 
-- 检查生成的证书
 
-```
+# Verify the generated certificate
 openssl x509 \
   -in ccc.crt \
   -noout \
@@ -682,31 +686,23 @@ openssl x509 \
   -issuer \
   -dates \
   -ext subjectAltName
-```
 
-- 检查签名和信任链：
-
-```
+# Verify the signature and trust chain:
 openssl verify -CAfile ca.crt ccc.crt
-```
+# Expected results：
+# ccc.crt: OK
 
-预期输出：
-
-```
-ccc.crt: OK
-```
-
-
+# Update the system CA Trust Store
 install -m 0644 \
   /opt/private-ca/ccc.crt \
   /usr/local/share/ca-certificates/ccc-wildcard.crt
+
 update-ca-certificates
-
-
-
-#### 1.8.4  生成LCM(Life Cycle Manager) host certificates
-
 ```
+
+#### 1.7.4  Generate LCM (Life Cycle Manager) host certificates
+
+```bash
 openssl genrsa -out lcm.key 2048
 
 openssl req -new \
@@ -744,162 +740,159 @@ openssl x509 \
 openssl verify -CAfile ca.crt lcm.crt
 ```
 
-## 3. Installing Cloudera Cloud Core in non-air-gapped environments
+## 2. Installing Cloudera Cloud Core in non-air-gapped environments
 
-### 3.1 create the base directory
+### 2.1 create the base directory
 
 - On node `feng-ccc1` as **`ubuntu`**, switch to **`root`**. All subsequent commands run as
 **`root`** on node `feng-ccc1` unless noted. SSH to other nodes stays **`ubuntu@`**.
 
-  ```bash
-  sudo -i
-  mkdir -p /opt/ccc-installation
-  cd /opt/ccc-installation
-  ```
+```bash
+sudo -i
+mkdir -p /opt/ccc-installation
+cd /opt/ccc-installation
+```
 
 
-### 3.2 Log in to Cloudera container registry and pull the CCC LCM installer image 
+### 2.2 Log in to Cloudera container registry and pull the CCC LCM installer image 
 
 - Install Podman on the installation node
 
-  ```bash
-  apt update
-  apt install -y podman
-  podman --version
-  ```
+```bash
+apt update
+apt install -y podman
+podman --version
+```
 
 - Pull the CCC LCM installer image
 
-  ```bash
-  PAYWALL_CREDS=/opt/ccc-installation/creds/paywall.txt
-  CLDR_REGISTRY="container.repository.cloudera.com"
-  CLDR_USERNAME="$(sed -n '1p' "${PAYWALL_CREDS}")"
-  CLDR_PASSWORD="$(sed -n '2p' "${PAYWALL_CREDS}")"
-  IMAGE="${CLDR_REGISTRY}/awc/cloudera/ccc-lcm:2.0.0-b.60"
-  
-  echo "${CLDR_PASSWORD}" | podman login --compat-auth-file /root/.docker/config.json \
-    "${CLDR_REGISTRY}" -u "${CLDR_USERNAME}" --password-stdin
-  podman pull "${IMAGE}"
-  podman image exists "${IMAGE}" && echo "PASS ${IMAGE}"
-  ```
+```bash
+PAYWALL_CREDS=/opt/ccc-installation/creds/paywall.txt
+CLDR_REGISTRY="container.repository.cloudera.com"
+CLDR_USERNAME="$(sed -n '1p' "${PAYWALL_CREDS}")"
+CLDR_PASSWORD="$(sed -n '2p' "${PAYWALL_CREDS}")"
+IMAGE="${CLDR_REGISTRY}/awc/cloudera/ccc-lcm:2.0.0-b.60"
 
-### 3.3 Create local Site OCI registry
+echo "${CLDR_PASSWORD}" | podman login --compat-auth-file /root/.docker/config.json \
+  "${CLDR_REGISTRY}" -u "${CLDR_USERNAME}" --password-stdin
+podman pull "${IMAGE}"
+podman image exists "${IMAGE}" && echo "PASS ${IMAGE}"
+```
+
+### 2.3 Create local Site OCI registry
 
 - Download and run the Docker Registry version 2 container on the node `feng-ccc1`.
 
-  ```bash
-  sudo mkdir -p /opt/site-registry/{data,auth,tls}
-  
-  sudo apt update
-  sudo apt install -y apache2-utils
+```bash
+sudo mkdir -p /opt/site-registry/{data,auth,tls}
 
-  # Create and maintain an HTTP user authentication file; 
-  sudo htpasswd -Bc /opt/site-registry/auth/htpasswd admin
-  ```
+sudo apt update
+sudo apt install -y apache2-utils
+# Create and maintain an HTTP user authentication file; 
+sudo htpasswd -Bc /opt/site-registry/auth/htpasswd admin
 
-  # please manually add usernames and passwords to /opt/ccc-installation/creds/harbor.txt
-  sudo vi /opt/ccc-installation/creds/harbor.txt
-  admin
-  <password>
-
+# please manually add usernames and passwords to /opt/ccc-installation/creds/harbor.txt
+sudo vi /opt/ccc-installation/creds/harbor.txt
+admin
+<password>
+```
 
 - OCI registry presents a certificate signed by the above self-signed certificate authority.
 
-  ```bash  
-  sudo tee /opt/site-registry/config.yml > /dev/null <<'EOF'
-  version: 0.1
-  
-  log:
-    level: info
-    fields:
-      service: awc-site-registry
-  
-  storage:
-    filesystem:
-      rootdirectory: /var/lib/registry
-    cache:
-      blobdescriptor: inmemory
-    delete:
-      enabled: true
-  
-  http:
-    addr: 0.0.0.0:5000
-    tls:
-      certificate: /certs/registry.crt
-      key: /certs/registry.key
-    headers:
-      X-Content-Type-Options: [nosniff]
-  
-  auth:
-    htpasswd:
-      realm: awc-site-registry
-      path: /auth/htpasswd
-  
-  health:
-    storagedriver:
-      enabled: true
-      interval: 10s
-      threshold: 3
+```bash  
+sudo tee /opt/site-registry/config.yml > /dev/null <<'EOF'
+version: 0.1
+
+log:
+  level: info
+  fields:
+    service: awc-site-registry
+
+storage:
+  filesystem:
+    rootdirectory: /var/lib/registry
+  cache:
+    blobdescriptor: inmemory
+  delete:
+    enabled: true
+
+http:
+  addr: 0.0.0.0:5000
+  tls:
+    certificate: /certs/registry.crt
+    key: /certs/registry.key
+  headers:
+    X-Content-Type-Options: [nosniff]
+
+auth:
+  htpasswd:
+    realm: awc-site-registry
+    path: /auth/htpasswd
+
+health:
+  storagedriver:
+    enabled: true
+    interval: 10s
+    threshold: 3
 EOF
   
-  sudo cp /opt/private-ca/lcm.key /opt/site-registry/tls/registry.key
-  sudo cp /opt/private-ca/lcm.crt /opt/site-registry/tls/registry.crt
-  sudo chmod 600 /opt/site-registry/tls/registry.key
-  sudo chmod 644 /opt/site-registry/tls/registry.crt
+sudo cp /opt/private-ca/lcm.key /opt/site-registry/tls/registry.key
+sudo cp /opt/private-ca/lcm.crt /opt/site-registry/tls/registry.crt
+sudo chmod 600 /opt/site-registry/tls/registry.key
+sudo chmod 644 /opt/site-registry/tls/registry.crt
+sudo chmod 600 /opt/site-registry/auth/htpasswd
+sudo chmod 644 /opt/site-registry/config.yml
 
-  sudo chmod 600 /opt/site-registry/auth/htpasswd
-  sudo chmod 644 /opt/site-registry/config.yml
+sudo podman pull docker.io/library/registry:2
+
+sudo podman rm -f awc-site-registry 2>/dev/null || true
+
+sudo podman run -d \
+  --name awc-site-registry \
+  --restart=always \
+  --network host \
+  -v /opt/site-registry/data:/var/lib/registry \
+  -v /opt/site-registry/config.yml:/etc/docker/registry/config.yml:ro \
+  -v /opt/site-registry/auth:/auth:ro \
+  -v /opt/site-registry/tls:/certs:ro \
+  docker.io/library/registry:2
+
+sudo podman logs awc-site-registry
+sudo ss -lntp | grep ':5000'
   
-  sudo podman pull docker.io/library/registry:2
-  
-  sudo podman rm -f awc-site-registry 2>/dev/null || true
-  
-  sudo podman run -d \
-    --name awc-site-registry \
-    --restart=always \
-    --network host \
-    -v /opt/site-registry/data:/var/lib/registry \
-    -v /opt/site-registry/config.yml:/etc/docker/registry/config.yml:ro \
-    -v /opt/site-registry/auth:/auth:ro \
-    -v /opt/site-registry/tls:/certs:ro \
-    docker.io/library/registry:2
-  
-  sudo podman logs awc-site-registry
-  sudo ss -lntp | grep ':5000'
-    
-  # CA trust check
-  curl -v https://ip-10-129-29-27.iopscloud.cloudera.com:5000/v2/
-  ```
+# CA trust check
+curl -v https://ip-10-129-29-27.iopscloud.cloudera.com:5000/v2/
+```
 
 - Login and read/write test (credentials from file; no copy-paste)
 
-  ```bash
-  HARBOR_CREDS=/opt/ccc-installation/creds/harbor.txt
-  OCI_REGISTRY="ip-10-129-29-27.iopscloud.cloudera.com:5000"
-  OCI_REPO="awc-site"
-  OCI_USERNAME="$(sed -n '1p' "${HARBOR_CREDS}")"
-  OCI_PASSWORD="$(sed -n '2p' "${HARBOR_CREDS}")"
-  OCI_TEST="cloudera-oci-rw-test:$(date +%Y%m%d)"
-  SOURCE="docker.io/library/alpine:3.20"
-  TARGET="${OCI_REGISTRY}/${OCI_REPO}/${OCI_TEST}"
-  
-  echo "${OCI_PASSWORD}" | podman login --compat-auth-file /root/.docker/config.json \
-    "${OCI_REGISTRY}" -u "${OCI_USERNAME}" --password-stdin
-  podman pull "${SOURCE}"
-  podman tag "${SOURCE}" "${TARGET}"
-  podman push "${TARGET}"
-  podman rmi "${TARGET}" "${SOURCE}"
-  podman pull "${TARGET}"
-  podman rmi "${TARGET}"
-  echo "PASS ${TARGET}"
-  ```
+```bash
+HARBOR_CREDS=/opt/ccc-installation/creds/harbor.txt
+OCI_REGISTRY="ip-10-129-29-27.iopscloud.cloudera.com:5000"
+OCI_REPO="awc-site"
+OCI_USERNAME="$(sed -n '1p' "${HARBOR_CREDS}")"
+OCI_PASSWORD="$(sed -n '2p' "${HARBOR_CREDS}")"
+OCI_TEST="cloudera-oci-rw-test:$(date +%Y%m%d)"
+SOURCE="docker.io/library/alpine:3.20"
+TARGET="${OCI_REGISTRY}/${OCI_REPO}/${OCI_TEST}"
 
-### 3.4 Generate the host inventory
+echo "${OCI_PASSWORD}" | podman login --compat-auth-file /root/.docker/config.json \
+  "${OCI_REGISTRY}" -u "${OCI_USERNAME}" --password-stdin
+podman pull "${SOURCE}"
+podman tag "${SOURCE}" "${TARGET}"
+podman push "${TARGET}"
+podman rmi "${TARGET}" "${SOURCE}"
+podman pull "${TARGET}"
+podman rmi "${TARGET}"
+echo "PASS ${TARGET}"
+```
+
+### 2.4 Generate the host inventory
 
 - Prepare installer config files (inventory.ini, inventory.yaml, site.yaml)
 
-  ```bash
-  mkdir -p /opt/ccc-installation/config
+```bash
+mkdir -p /opt/ccc-installation/config
 
 cat >/opt/ccc-installation/config/inventory.ini <<EOF
 [all]
@@ -944,7 +937,7 @@ kubernetes_inventory_file: config/inventory.ini
 kubernetes_ssh_user: ubuntu
 kubernetes_ssh_private_key_path: /root/.ssh/id_ed25519
 
-network_plugin_mtu: "9000"
+network_plugin_mtu: "1450"
 calico_vxlan_mode: Always
 calico_ipip_mode: Never
 oci_registry_base: container.repository.cloudera.com/awc
@@ -1012,7 +1005,7 @@ ext_net_pool: 10.129.80.10,10.129.83.250
 EOF
   ```
 
-### 3.5 Run the CCC LCM installer (unattended)
+### 2.5 Run the CCC LCM installer (unattended)
 
 - The life-cycle manager runs 13 idempotent stages in three groups, with the Kubernetes and cloud service stages taking most of the elapsed time.
 - Stages run in sequence. Because each one is idempotent, a stage that fails can be run again without undoing earlier work. Use the stage and group identifiers in the following tables with the stage selection options, and confirm the names for your release with the list option.
@@ -1037,116 +1030,63 @@ in a second terminal.
 
 - Start unattended install
 
-  ```bash
-  tmux new-session -A -s ccc-install
+```bash
+tmux new-session -A -s ccc-install
+cd /opt/ccc-installation
 
-  cd /opt/ccc-installation
-  
-  PAYWALL_CREDS=/opt/ccc-installation/creds/paywall.txt
-  HARBOR_CREDS=/opt/ccc-installation/creds/harbor.txt
-  export LCM_SECRET_OCI_REGISTRY_TOKEN="$(sed -n '2p' "${PAYWALL_CREDS}")"
-  export LCM_SECRET_OCI_SITE_REGISTRY_TOKEN="$(sed -n '2p' "${HARBOR_CREDS}")"
-  export IMAGE='container.repository.cloudera.com/awc/cloudera/ccc-lcm:2.0.0-b.60'
-  
-  podman run --rm --name ccc-lcm --network host \
-    -v /opt/ccc-installation:/opt/ccc-lcm \
-    -v /root/.ssh:/root/.ssh:ro \
-    -v /etc/ssl/certs:/etc/ssl/certs:ro \
-    -e LCM_SECRET_OCI_REGISTRY_TOKEN \
-    -e LCM_SECRET_OCI_SITE_REGISTRY_TOKEN \
-    "${IMAGE}" \
-    --site-id feng-ccc \
-    --config config/inventory.yaml \
-    --config config/site.yaml \
-    --unattended
-  ```
+PAYWALL_CREDS=/opt/ccc-installation/creds/paywall.txt
+HARBOR_CREDS=/opt/ccc-installation/creds/harbor.txt
+export LCM_SECRET_OCI_REGISTRY_TOKEN="$(sed -n '2p' "${PAYWALL_CREDS}")"
+export LCM_SECRET_OCI_SITE_REGISTRY_TOKEN="$(sed -n '2p' "${HARBOR_CREDS}")"
+export IMAGE='container.repository.cloudera.com/awc/cloudera/ccc-lcm:2.0.0-b.60'
+
+podman run --rm --name ccc-lcm --network host \
+  -v /opt/ccc-installation:/opt/ccc-lcm \
+  -v /root/.ssh:/root/.ssh:ro \
+  -v /etc/ssl/certs:/etc/ssl/certs:ro \
+  -e SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+  -e REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
+  -e OS_CACERT=/etc/ssl/certs/ca-certificates.crt \    
+  -e LCM_SECRET_OCI_REGISTRY_TOKEN \
+  -e LCM_SECRET_OCI_SITE_REGISTRY_TOKEN \
+  "${IMAGE}" \
+  --site-id feng-ccc \
+  --config config/inventory.yaml \
+  --config config/site.yaml \
+  --unattended
+```
 
  - Resume if failed in stage `reconcile_openstack`
   
-  ```bash
-  podman run --rm --name ccc-lcm --network host \
-    -v /opt/ccc-installation:/opt/ccc-lcm \
-    -v /root/.ssh:/root/.ssh:ro \
-    -v /etc/ssl/certs:/etc/ssl/certs:ro \
-    -e SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
-    -e REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
-    -e OS_CACERT=/etc/ssl/certs/ca-certificates.crt \
-    -e LCM_SECRET_OCI_REGISTRY_TOKEN \
-    -e LCM_SECRET_OCI_SITE_REGISTRY_TOKEN \
-    "${IMAGE}" \
-    --site-id feng-ccc \
-    --config config/inventory.yaml \
-    --config config/site.yaml \
-    --profile-mode merge \
-    --from-stage ccc_validation \
-    --unattended
-  ```
+```bash
+podman run --rm --name ccc-lcm --network host \
+  -v /opt/ccc-installation:/opt/ccc-lcm \
+  -v /root/.ssh:/root/.ssh:ro \
+  -v /etc/ssl/certs:/etc/ssl/certs:ro \
+  -e SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+  -e REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
+  -e OS_CACERT=/etc/ssl/certs/ca-certificates.crt \
+  -e LCM_SECRET_OCI_REGISTRY_TOKEN \
+  -e LCM_SECRET_OCI_SITE_REGISTRY_TOKEN \
+  "${IMAGE}" \
+  --site-id feng-ccc \
+  --config config/inventory.yaml \
+  --config config/site.yaml \
+  --profile-mode merge \
+  --from-stage ccc_validation \
+  --unattended
+```
 
 - Tail the log in another terminal:
   
-  ```bash
-  sudo podman logs -f ccc-lcm
-  sudo tail -f /opt/ccc-installation/logs/installer-runtime-log-*.log
-  ```
+```bash
+sudo podman logs -f ccc-lcm
+sudo tail -f /opt/ccc-installation/logs/installer-runtime-log-*.log
+```
 
+### 2.6 Create `ClusterIssuer` and Switch the OpenStack ingress during the `reconcile_openstack` stage
 
-
-
-### 3.6 Inject OpenStack TLS secrets during the `flux` stage
-
-- While the installer is on stage **`flux`**, in a **second terminal**:
-  
-  ```bash
-  export KUBECONFIG=/etc/kubernetes/admin.conf
-  EXPECTED_TLS_PUBLIC=14
-  POLL_SECONDS=10
-  
-  while true; do
-    ns_phase=$(kubectl get namespace openstack -o jsonpath='{.status.phase}' 2>/dev/null || true)
-    existing=$(
-      kubectl get secrets -n openstack --field-selector type=kubernetes.io/tls \
-        -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null \
-        | grep -c tls-public || true
-    )
-    echo "$(date '+%H:%M:%S') ns=${ns_phase:-missing} secrets=${existing}/${EXPECTED_TLS_PUBLIC}"
-    if [ "${existing}" -ge "${EXPECTED_TLS_PUBLIC}" ]; then
-      echo "DONE: secrets already present"
-      break
-    fi
-    if [ "${ns_phase}" = Active ]; then
-      echo "READY: inject now"
-      break
-    fi
-    sleep "${POLL_SECONDS}"
-  done
-  ```
-
-- Inject (same Sectigo cert/key for every `*-tls-public` Secret):
-
-  ```bash  
-  export KUBECONFIG=/etc/kubernetes/admin.conf
-  CCC_CERT="/opt/private-ca/ccc.crt"
-  CCC_KEY="/opt/private-ca/ccc.key"
-  chmod 600 "${CCC_KEY}"
-  
-  for name in \
-    barbican-tls-public ceph-tls-public cinder-tls-public glance-tls-public \
-    heat-tls-public horizon-tls-public keystone-tls-public manila-tls-public \
-    neutron-tls-public nova-tls-public nova-novncproxy-tls-public \
-    octavia-tls-public placement-tls-public rgw-tls-public
-  do
-    echo "=== ${name} ==="
-    kubectl create secret tls "${name}" \
-      --namespace openstack \
-      --cert="${CCC_CERT}" \
-      --key="${CCC_KEY}"
-  done
-  ```
-
-
-### 3.6 Create `ClusterIssuer` and Switch the OpenStack ingress during the `reconcile_openstack` stage
-
-####  3.6.1 Temporary handling
+####  2.6.1 Temporary handling
 
 - Create a CA Secret named `awc-lab-root-ca` in the `cert-manager` namespace, and create a `ClusterIssuer` named `awc-lab-ca`.
 
@@ -1238,7 +1178,7 @@ sudo kubectl --kubeconfig /etc/kubernetes/admin.conf \
 ```
 
 
-####  3.6.2 Release version 1.0.4 of the site OCI artifact (optional)
+####  2.6.2 Release version 1.0.4 of the site OCI artifact (optional)
 
 - First, download the OCI content layers for the current 1.0.3 artifact and extract them to: /tmp/ccc-site-ca.OHvxDT/extracted. Then, within this extracted copy:
   - Update the 26 instances of the Let's Encrypt issuer value in `infrastructure/config/feng-ccc/cluster-vars.yaml` to `awc-lab-ca`.
@@ -1254,66 +1194,70 @@ sudo kubectl --kubeconfig /etc/kubernetes/admin.conf \
 cd /tmp/ccc-site-ca.OHvxDT
 
 sudo find extracted -maxdepth 5 | sort |   sed -e 's/[^-][^\/]*\//│   /g' -e 's/│   \([^│]\)/├── \1/'
-extracted
-├── clusters
-│   ├── feng-ccc
-│   │   ├── kustomizations.yaml
-│   │   ├── sources.yaml
-├── infrastructure
-│   ├── config
-│   │   ├── feng-ccc
-│   │   │   ├── cluster-vars.yaml
-│   │   │   ├── kustomization.yaml
-│   │   │   ├── site-config
-│   │   │   │   ├── 00-common-encryptedsecret.yaml
-│   │   │   │   ├── 01-awc-lab-ca-issuer.yaml
-│   │   │   │   ├── kustomization.yaml
-│   │   │   │   ├── placeholder.yaml
+# Expected results:
+# extracted
+# ├── clusters
+# │   ├── feng-ccc
+# │   │   ├── kustomizations.yaml
+# │   │   ├── sources.yaml
+# ├── infrastructure
+# │   ├── config
+# │   │   ├── feng-ccc
+# │   │   │   ├── cluster-vars.yaml
+# │   │   │   ├── kustomization.yaml
+# │   │   │   ├── site-config
+# │   │   │   │   ├── 00-common-encryptedsecret.yaml
+# │   │   │   │   ├── 01-awc-lab-ca-issuer.yaml
+# │   │   │   │   ├── kustomization.yaml
+# │   │   │   │   ├── placeholder.yaml
 
 
 sudo grep awc-lab-ca /tmp/ccc-site-ca.OHvxDT/extracted/infrastructure/config/feng-ccc/cluster-vars.yaml
-  barbican_endpoint_issuer_name: "awc-lab-ca"
-  barbican_ingress_cluster_issuer: "awc-lab-ca"
-  cinder_ingress_cluster_issuer: "awc-lab-ca"
-  cinder_volume_endpoint_issuer_name: "awc-lab-ca"
-  cinder_volumev3_endpoint_issuer_name: "awc-lab-ca"
-  glance_endpoint_issuer_name: "awc-lab-ca"
-  glance_ingress_cluster_issuer: "awc-lab-ca"
-  grafana_ingress_cluster_issuer: "awc-lab-ca"
-  horizon_endpoint_issuer_name: "awc-lab-ca"
-  horizon_ingress_cluster_issuer: "awc-lab-ca"
-  keystone_endpoint_issuer_name: "awc-lab-ca"
-  keystone_ingress_cluster_issuer: "awc-lab-ca"
-  manila_endpoint_issuer_name: "awc-lab-ca"
-  manila_ingress_cluster_issuer: "awc-lab-ca"
-  neutron_endpoint_issuer_name: "awc-lab-ca"
-  neutron_ingress_cluster_issuer: "awc-lab-ca"
-  nova_compute_endpoint_issuer_name: "awc-lab-ca"
-  nova_novncproxy_endpoint_issuer_name: "awc-lab-ca"
-  nova_novncproxy_ingress_cluster_issuer: "awc-lab-ca"
-  nova_osapi_ingress_cluster_issuer: "awc-lab-ca"
-  octavia_endpoint_issuer_name: "awc-lab-ca"
-  octavia_ingress_cluster_issuer: "awc-lab-ca"
-  placement_endpoint_issuer_name: "awc-lab-ca"
-  placement_ingress_cluster_issuer: "awc-lab-ca"
-  radosgw_endpoint_issuer_name: "awc-lab-ca"
-  radosgw_ingress_cluster_issuer: "awc-lab-ca"
+# Expected results:
+# barbican_endpoint_issuer_name: "awc-lab-ca"
+# barbican_ingress_cluster_issuer: "awc-lab-ca"
+# cinder_ingress_cluster_issuer: "awc-lab-ca"
+# cinder_volume_endpoint_issuer_name: "awc-lab-ca"
+# cinder_volumev3_endpoint_issuer_name: "awc-lab-ca"
+# glance_endpoint_issuer_name: "awc-lab-ca"
+# glance_ingress_cluster_issuer: "awc-lab-ca"
+# grafana_ingress_cluster_issuer: "awc-lab-ca"
+# horizon_endpoint_issuer_name: "awc-lab-ca"
+# horizon_ingress_cluster_issuer: "awc-lab-ca"
+# keystone_endpoint_issuer_name: "awc-lab-ca"
+# keystone_ingress_cluster_issuer: "awc-lab-ca"
+# manila_endpoint_issuer_name: "awc-lab-ca"
+# manila_ingress_cluster_issuer: "awc-lab-ca"
+# neutron_endpoint_issuer_name: "awc-lab-ca"
+# neutron_ingress_cluster_issuer: "awc-lab-ca"
+# nova_compute_endpoint_issuer_name: "awc-lab-ca"
+# nova_novncproxy_endpoint_issuer_name: "awc-lab-ca"
+# nova_novncproxy_ingress_cluster_issuer: "awc-lab-ca"
+# nova_osapi_ingress_cluster_issuer: "awc-lab-ca"
+# octavia_endpoint_issuer_name: "awc-lab-ca"
+# octavia_ingress_cluster_issuer: "awc-lab-ca"
+# placement_endpoint_issuer_name: "awc-lab-ca"
+# placement_ingress_cluster_issuer: "awc-lab-ca"
+# radosgw_endpoint_issuer_name: "awc-lab-ca"
+# radosgw_ingress_cluster_issuer: "awc-lab-ca"
 
 sudo cat /tmp/ccc-site-ca.OHvxDT/extracted/infrastructure/config/feng-ccc/site-config/01-awc-lab-ca-issuer.yaml
-apiVersion: cert-manager.io/v1
-kind: ClusterIssuer
-metadata:
-  name: awc-lab-ca
-spec:
-  ca:
-    secretName: awc-lab-root-ca
+# Expected results:
+# apiVersion: cert-manager.io/v1
+# kind: ClusterIssuer
+# metadata:
+#   name: awc-lab-ca
+# spec:
+#   ca:
+#     secretName: awc-lab-root-ca
 
 sudo cat /tmp/ccc-site-ca.OHvxDT/extracted/infrastructure/config/feng-ccc/site-config/kustomization.yaml
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-resources:
-  - 00-common-encryptedsecret.yaml
-  - 01-awc-lab-ca-issuer.yaml
+# Expected results:
+# apiVersion: kustomize.config.k8s.io/v1beta1
+# kind: Kustomization
+# resources:
+#   - 00-common-encryptedsecret.yaml
+#   - 01-awc-lab-ca-issuer.yaml
 
 
 sudo tar -C extracted -czf ccc-site-ca.tar.gz .
@@ -1336,9 +1280,9 @@ sudo kubectl --kubeconfig /etc/kubernetes/admin.conf \
   --overwrite reconcile.fluxcd.io/requestedAt="$(date +%s)"
 ```
 
-### 3.7  Modify the `libvirt` values for Nova and remove `--use-fqdn` setting during the `reconcile_openstack` stage
+### 2.7  Modify the `libvirt` values for Nova and remove `--use-fqdn` setting during the `reconcile_openstack` stage
 
-####  3.7.1 Temporary handling
+####  2.7.1 Temporary handling
 
 - Pause the entire `kustomize-controller` while keeping the `helm-controller` running:
 
@@ -1450,7 +1394,7 @@ virt_type = kvm
 [neutron]
 ```
 
-####  3.7.2 Release version 1.0.6 of the site OCI artifact (optional)
+####  2.7.2 Release version 1.0.6 of the site OCI artifact (optional)
 
 - Based on version 1.0.5, the only modification is to `clusters/feng-ccc/kustomizations.yaml`, where the following persistent patches have been added:
   - For Nova: configured with `virt_type=kvm`, `cpu_mode=custom`, and `cpu_models=Haswell-noTSX-IBRS`.
@@ -1595,13 +1539,13 @@ kubectl -n openstack get helmrelease nova
 
 - Verify the certificate
 
-  ```bash
-  openssl s_client \
-    -connect keystone.ccc.ecscloud.iopscloud.cloudera.com:443 \
-    -servername keystone.ccc.ecscloud.iopscloud.cloudera.com \
-    -CAfile /etc/ssl/certs/ca-certificates.crt \
-    -verify_return_error </dev/null
-  ```
+```bash
+openssl s_client \
+  -connect keystone.ccc.ecscloud.iopscloud.cloudera.com:443 \
+  -servername keystone.ccc.ecscloud.iopscloud.cloudera.com \
+  -CAfile /etc/ssl/certs/ca-certificates.crt \
+  -verify_return_error </dev/null
+```
 
 - Create OpenStack admin RC file
 
@@ -1689,17 +1633,17 @@ chmod 0755 /opt/ccc-installation/openstack-cli-admin
 
 - Install the Flux CLI
 
-  ```bash
-  mkdir -p /opt/ccc-installation/bin
-  
-  if [ ! -x /opt/ccc-installation/bin/flux ]; then
-    FLUX_VERSION=2.8.6
-    curl -fsSL "https://github.com/fluxcd/flux2/releases/download/v${FLUX_VERSION}/flux_${FLUX_VERSION}_linux_amd64.tar.gz" \
-      | tar -xz -C /opt/ccc-installation/bin flux
-    chmod 0755 /opt/ccc-installation/bin/flux
-  fi
-  /opt/ccc-installation/bin/flux --version
-  ```
+```bash
+mkdir -p /opt/ccc-installation/bin
+
+if [ ! -x /opt/ccc-installation/bin/flux ]; then
+  FLUX_VERSION=2.8.6
+  curl -fsSL "https://github.com/fluxcd/flux2/releases/download/v${FLUX_VERSION}/flux_${FLUX_VERSION}_linux_amd64.tar.gz" \
+    | tar -xz -C /opt/ccc-installation/bin flux
+  chmod 0755 /opt/ccc-installation/bin/flux
+fi
+/opt/ccc-installation/bin/flux --version
+```
 
 ## 18. Open the OpenStack Dashboard (Horizon)
 
@@ -1716,13 +1660,13 @@ chmod 0755 /opt/ccc-installation/openstack-cli-admin
 
 ### issue 1. SSL: CERTIFICATE_VERIFY_FAILED
 
-- Errors
+#### Errors
 
 ```text
 [Deploy Cloud Stack:stderr] SSL exception connecting to https://keystone.ccc.ecscloud.iopscloud.cloudera.com/v3/auth/tokens: HTTPSConnectionPoohost='keystone.ccc.ecscloud.iopscloud.cloudera.com', port=443): Max retries exceeded with url: /v3/auth/tokens (Caused by SSLError(SSLCertVerificationError(1, '[SSLCERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1065)')))
 ```
 
-- Root Cause
+#### Root Cause
   - None of the OpenStack public endpoint certificates can be issued because the `ClusterIssuer/letsencrypt` they reference does not exist in the cluster. Consequently, Traefik cannot locate the `keystone-tls-public` Secret and defaults to returning a self-signed certificate.
   - The issue is not related to the client CA configuration; rather, the `ClusterIssuer` required by `cert-manager` is missing from the cluster:
 
@@ -1731,83 +1675,83 @@ Referenced "ClusterIssuer" not found:
 clusterissuer.cert-manager.io "letsencrypt" not found
 ```
 
-- Solution
+#### Solution
   - Please see 
 
 
 ### issue 2. KVM: entry failed, hardware error 0x8
 
-- Errors
+#### Errors
 
-  ```text
-  kubectl -n openstack exec libvirt-libvirt-default-g2q79 \
-    -c libvirt -- \
-    tail -n 200 /var/log/libvirt/qemu/instance-00000008.log
-  
-  KVM: entry failed, hardware error 0x8
-  EAX=00000000 EBX=00000000 ECX=00000000 EDX=000606a6
-  ESI=00000000 EDI=00000000 EBP=00000000 ESP=00000000
-  EIP=0000fff0 EFL=00000002 [-------] CPL=0 II=0 A20=1 SMM=0 HLT=0
-  ES =0000 00000000 0000ffff 00009300
-  CS =f000 ffff0000 0000ffff 00009b00
-  SS =0000 00000000 0000ffff 00009300
-  DS =0000 00000000 0000ffff 00009300
-  FS =0000 00000000 0000ffff 00009300
-  GS =0000 00000000 0000ffff 00009300
-  LDT=0000 00000000 0000ffff 00008200
-  TR =0000 00000000 0000ffff 00008b00
-  GDT=     00000000 0000ffff
-  IDT=     00000000 0000ffff
-  CR0=60000010 CR2=00000000 CR3=00000000 CR4=00000000
-  DR0=0000000000000000 DR1=0000000000000000 DR2=0000000000000000 DR3=0000000000000000 
-  DR6=00000000ffff0ff0 DR7=0000000000000400
-  EFER=0000000000000000
-  ```
+```text
+kubectl -n openstack exec libvirt-libvirt-default-g2q79 \
+  -c libvirt -- \
+  tail -n 200 /var/log/libvirt/qemu/instance-00000008.log
 
-- Root Cause
-  - The presence of `la57` in the host's `/proc/cpuinfo` indicates that its kernel is utilizing five-level paging. With five-level paging, the LA57 bit in the host's CR4 register is set to 1, and kernel addresses are 57-bit canonical addresses (e.g., `0xff11…`). If the KVM hypervisor (at the L0 level) handles the validation of these 57-bit canonical addresses—or the corresponding CR4 register checks—incorrectly, it can trigger "error 0x8." Upstream KVM has addressed such issues; around the time of the Linux 6.13 kernel release, a series of patches was introduced to correct canonical address checks related to LA57, including those involving VMX host-state fields.
-  - When the `no5lvl` parameter is applied, Ubuntu switches to four-level paging. In this configuration, the LA57 bit in the host's CR4 register becomes 0, and addresses revert to the 48-bit range—effectively bypassing the code paths where these problematic checks occur.
+KVM: entry failed, hardware error 0x8
+EAX=00000000 EBX=00000000 ECX=00000000 EDX=000606a6
+ESI=00000000 EDI=00000000 EBP=00000000 ESP=00000000
+EIP=0000fff0 EFL=00000002 [-------] CPL=0 II=0 A20=1 SMM=0 HLT=0
+ES =0000 00000000 0000ffff 00009300
+CS =f000 ffff0000 0000ffff 00009b00
+SS =0000 00000000 0000ffff 00009300
+DS =0000 00000000 0000ffff 00009300
+FS =0000 00000000 0000ffff 00009300
+GS =0000 00000000 0000ffff 00009300
+LDT=0000 00000000 0000ffff 00008200
+TR =0000 00000000 0000ffff 00008b00
+GDT=     00000000 0000ffff
+IDT=     00000000 0000ffff
+CR0=60000010 CR2=00000000 CR3=00000000 CR4=00000000
+DR0=0000000000000000 DR1=0000000000000000 DR2=0000000000000000 DR3=0000000000000000 
+DR6=00000000ffff0ff0 DR7=0000000000000400
+EFER=0000000000000000
+```
 
-- Solution
-  - Disable 5-level paging by adding no5lvl to the GRUB kernel boot parameters.
-  - Please see [Set kernel sysctl settings on all nodes](https://fxu1024.github.io/docs/awc/ccc_installation/#7-set-kernel-sysctl-settings-on-all-nodes)
+#### Root Cause
+- The presence of `la57` in the host's `/proc/cpuinfo` indicates that its kernel is utilizing five-level paging. With five-level paging, the LA57 bit in the host's CR4 register is set to 1, and kernel addresses are 57-bit canonical addresses (e.g., `0xff11…`). If the KVM hypervisor (at the L0 level) handles the validation of these 57-bit canonical addresses—or the corresponding CR4 register checks—incorrectly, it can trigger "error 0x8." Upstream KVM has addressed such issues; around the time of the Linux 6.13 kernel release, a series of patches was introduced to correct canonical address checks related to LA57, including those involving VMX host-state fields.
+- When the `no5lvl` parameter is applied, Ubuntu switches to four-level paging. In this configuration, the LA57 bit in the host's CR4 register becomes 0, and addresses revert to the 48-bit range—effectively bypassing the code paths where these problematic checks occur.
+
+#### Solution
+- Disable 5-level paging by adding no5lvl to the GRUB kernel boot parameters.
+- Please see [Set kernel sysctl settings on all nodes](https://fxu1024.github.io/docs/awc/ccc_installation/#7-set-kernel-sysctl-settings-on-all-nodes)
 
 
 ### issue 3. pod nova-compute is running but not healthy
 
-- Errors
+#### Root Cause
 
-  ```text
-  socket.gethostname()
-  = ip-10-129-29-27.iopscloud.cloudera.com
+```text
+socket.gethostname()
+= ip-10-129-29-27.iopscloud.cloudera.com
+
+socket.getfqdn()
+= 10-129-29-27.ceph-mon.rook-ceph.svc.cluster.local
+```
+
+- However, the startup probe of pod nova-compute enforces the use of:
+
+```text
+--use-fqdn
+```
+
+- Consequently, the script sends RPC requests to:
+
+```text
+topic=compute
+server=10-129-29-27.ceph-mon.rook-ceph.svc.cluster.local
+```
+
+- Meanwhile, Nova Compute typically registers its RPC queue using its hostname—most likely:
+
+```text
+compute.ip-10-129-29-27.iopscloud.cloudera.com
+```
+
+- When these do not match, the probe sends a `ping` to a queue that either does not exist or has no consumer, resulting in a timeout after 60 seconds.
   
-  socket.getfqdn()
-  = 10-129-29-27.ceph-mon.rook-ceph.svc.cluster.local
-  ```
-  
-  - However, the startup probe of pod nova-compute enforces the use of:
-  
-  ```text
-  --use-fqdn
-  ```
-  
-  - Consequently, the script sends RPC requests to:
-  
-  ```text
-  topic=compute
-  server=10-129-29-27.ceph-mon.rook-ceph.svc.cluster.local
-  ```
-  
-  - Meanwhile, Nova Compute typically registers its RPC queue using its hostname—most likely:
-  
-  ```text
-  compute.ip-10-129-29-27.iopscloud.cloudera.com
-  ```
-  
-  - When these do not match, the probe sends a `ping` to a queue that either does not exist or has no consumer, resulting in a timeout after 60 seconds.
-  
-- Solution
-  - For this specific deployment, removing `--use-fqdn` is a more direct and reliable approach.
+#### Solution
+- For this specific deployment, removing `--use-fqdn` is a more direct and reliable approach.
 
 ```bash
 kubectl -n openstack get daemonset nova-compute-default -o json |
@@ -1818,20 +1762,17 @@ kubectl -n openstack get daemonset nova-compute-default -o json |
     to_entries[] |
     "\(.key)\t\(.value)"
   '
+# Expected results:
+# 0 python
+# 1 /tmp/health-probe.py
+# 2 --config-file
+# 3 /etc/nova/nova.conf
+# 4 --config-dir
+# 5 /etc/nova/nova.conf.d
+# 6 --service-queue-name
+# 7 compute
+# 8 --liveness-probe
+# 9 --use-fqdn
 ```
-
-```text
-0 python
-1 /tmp/health-probe.py
-2 --config-file
-3 /etc/nova/nova.conf
-4 --config-dir
-5 /etc/nova/nova.conf.d
-6 --service-queue-name
-7 compute
-8 --liveness-probe
-9 --use-fqdn
-```
-
-  - Please see.
+- Please see.
 
