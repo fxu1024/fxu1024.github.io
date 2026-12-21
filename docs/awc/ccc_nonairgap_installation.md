@@ -14,39 +14,39 @@ grand_parent: Anywhere Cloud
 
 ---
 
-## 1. Prerequisites for Cloudera Cloud Core in non-air-gapped environments
+## 1. Layered Cloud Architecture: Kubernetes-Managed OpenStack with VM-Based Kubernetes Clusters
 
-
-### 1.1 Layered Cloud Architecture: Kubernetes-Managed OpenStack with VM-Based Kubernetes Clusters
-
-- The architecture uses three Kubernetes layers to separate infrastructure services, cloud management, and application workloads.
+- The architecture uses four types of Kubernetes clusters to separate infrastructure services, cloud management, platform management, and data service workloads.
   - CCC infrastructure cluster: Runs on the CCC nodes and hosts OpenStack, Ceph, and supporting infrastructure services. OpenStack manages compute, networking, and storage resources; Nova uses QEMU and libvirt on the compute hosts to run virtual machines.
   - CCF cloud services cluster: Runs on OpenStack VMs and hosts Cloudera Cloud Factory (CCF) and its supporting services. CCF provides a management interface for cloud resources and projects.
-  - AWC console cluster: Also runs on OpenStack VMs and hosts the Anywhere Cloud Console, related platform services, and deployed workloads.
-  - DS workload cluster: 
+  - AWC console cluster: Also runs on OpenStack VMs and hosts the Anywhere Cloud Console, the Marketplace, and supporting platform services. It provides a centralized management interface for discovering, deploying, and managing Cloudera Data Services through the Marketplace.
+  - DS workload cluster: Also runs on OpenStack VMs and hosts Cloudera Data Services (DS), including data engineering, data warehousing, and AI/ML workloads etc. It provides a dedicated Kubernetes environment for workload execution, resource isolation, and independent scaling, separating application workloads from cloud management and underlying infrastructure services.
 - The clusters share the underlying CCC infrastructure but have distinct roles and lifecycle boundaries. OpenStack connects the VM-based clusters through separate tenant networks and provides external connectivity through Neutron routers and the provider network.
 - This design combines Kubernetes-based management of the infrastructure layer with VM isolation for the upper-layer Kubernetes clusters. The VMs are created by OpenStack and run as QEMU processes on compute hosts; they are not necessarily Kubernetes Pods.
 
-### 1.2 Prerequisites - checklist
 
-- Get the paywall registry credential for accessing the following images. Save as /opt/ccc-installation/creds/paywall.txt.
+## 2. Prerequisites for Cloudera Cloud Core in non-air-gapped environments
+
+### 2.1 Pre-installation Checklist
+
+- License requirements: Get the paywall registry credential for accessing the following images. Save as /opt/ccc-installation/creds/paywall.txt.
 
 |Category|Item|OCIRepository|
 |Cloudera Cloud Core|ccc-lcm|container.repository.cloudera.com/awc/cloudera/ccc-lcm:2.0.0-b.60|
 
-- Provide two deployment manifests for Cloudera Cloud Core to deliver OCI artifacts. Please see [CCC Manifest Model](https://docs.cloudera.com/cloudera-cloud-core/2.0/introduction/topics/ccc-gitops-manifest-model.html).
+- [OCI Repository requirements]:() Provide two deployment manifests for Cloudera Cloud Core to deliver OCI artifacts. Please see [CCC Manifest Model](https://docs.cloudera.com/cloudera-cloud-core/2.0/introduction/topics/ccc-gitops-manifest-model.html).
 
-|Manifest  |Scope |OCIRepository|
+|Manifest  |Scope |OCI Repository|
 |Base manifest |Shared across every site that runs the same release|container.repository.cloudera.com/awc/cloudera/ccc-flux-manifest:2.0.0-b.148|
 |Site manifest |Generated for one site and versioned on every change|ip-10-129-29-27.iopscloud.cloudera.com:5000/awc-site|
 
-- [VLAN requirements](https://fxu1024.github.io/docs/awc/ccc_installation/#3-update-the-hostname-and-configure-network-interface):
+- [Network Requirements:](https://fxu1024.github.io/docs/awc/ccc_installation/#3-update-the-hostname-and-configure-network-interface):
   - Two upstream networks connect the CCC infrastructure. `COMPUTE_POOL_01_NET` (`10.129.28.0/22`) carries management, Ceph, and VXLAN tunnel traffic through `ens3`. `SE_INTERNAL_NET` (`10.129.80.0/22`) provides external connectivity through `ens8` and `br-ex`; CCC exposes it internally as the flat OpenStack `external-net`.
   - CCF and AWC use separate OpenStack VXLAN tenant networks. Both use `192.168.101.0/24`, but they have different VNIs and separate HA routers.
 
 ![](../../assets/images/awc/ccc005.png)
 
-- Provide [six virtual machines](https://fxu1024.github.io/docs/awc/ccc_installation/#2-launch-three-openstack-virtual-machines).
+- [Hardware requirements:](https://fxu1024.github.io/docs/awc/ccc_installation/#2-launch-three-openstack-virtual-machines). 6 VMs recommended, with a minimum of 4 VMs required.
 
 |IP addresss |hostname |OS |description|Hardware Size|
 |10.129.80.140|ip-10-129-80-140.iopscloud.cloudera.com |Centos 8.4|FREEIPA Server|2 vcores, 8GB RAM, 40GB disk|
@@ -56,15 +56,11 @@ grand_parent: Anywhere Cloud
 |10.129.29.61|ip-10-129-29-61.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 3|32 vcores, 128GB RAM, 500 GB disk|
 |10.129.31.43|ip-10-129-31-43.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 3|32 vcores, 128GB RAM, 500 GB disk|
 
-- Create the [CCC wildcard DNS records](https://fxu1024.github.io/docs/awc/ccc_installation/#4-manually-create-ccc-dns-records) to covers all service hostnames.
+- [Storage requirements:]() Prepare data disks for Rook Ceph OSD discovery.
 
-- Enable Passwordless SSH.
+- [DNS requirements:]() Create the CCC wildcard DNS records.
 
-- Prepare data disks for Rook Ceph OSD discovery.
-
-- Set kernel sysctl settings on all nodes.
-
-- Create [certificate authority and the endpoint certificates](https://fxu1024.github.io/docs/awc/ccc_installation/#15-pre-create-openstack-tls-secrets-during-the-flux-stage):
+- [CA requirements:]() Create certificate authority and the endpoint certificates.
 
 ```
 /opt/private-ca/
@@ -75,8 +71,12 @@ grand_parent: Anywhere Cloud
 └── lcm.key      # Life Cycle Manager's host private key
 ```
 
+- [Enable Passwordless SSH]() for the CCC installer.
 
-### 1.3 Prerequisites - Openstack Virtual Machines
+- [Set kernel sysctl settings]() on all nodes.
+
+
+### 2.2 Prerequisites - Openstack Virtual Machines
 
 - Get environment variables directly from the OpenStack Dashboard (Horizon) under Access & Security > Openstack RC.
 
@@ -153,7 +153,7 @@ openstack port list \
 ```
 
 
-### 1.3 Prerequisites - CCC wildcard DNS records
+### 2.3 Prerequisites - CCC wildcard DNS records
 
 - Log in to the FreeIPA Server and add A records using the `ipa` command
 
@@ -193,7 +193,7 @@ ipa dnsconfig-show
 ```
 
 
-### 1.4 Prerequisites - Configure network interface and Update the hostname
+### 2.4 Prerequisites - Configure network interface and Update the hostname
 
 |Network  |CIDR  |Used for|
 |COMPUTE_POOL_01_NET |10.129.28.0/22  |CCC Management / VXLAN|
@@ -291,7 +291,7 @@ sudo -i
 hostnamectl set-hostname ip-10-129-29-27.iopscloud.cloudera.com
 ```
 
-### 1.4 Prerequisites - Enable Passwordless SSH
+### 2.5 Prerequisites - Enable Passwordless SSH
 
 - First, verify that the original private key on your Mac allows for passwordless login, then copy it to the corresponding directory on `feng-ccc1`.
 
@@ -454,7 +454,7 @@ for node in "${NODES[@]}"; do
 done
 ```
 
-### 1.6 Prerequisites - Set kernel sysctl settings on all nodes
+### 2.6 Prerequisites - Set kernel sysctl settings on all nodes
 
 - update sysctl parameters.
 
@@ -539,10 +539,10 @@ done
 ```
 
 
-### 1.7 Prerequisites - Certificate authority and the endpoint certificates
+### 2.7 Prerequisites - Certificate authority and the endpoint certificates
 
 
-#### 1.7.1  Generate a self-signed certificate authority
+#### 2.7.1  Generate a self-signed certificate authority
 
 - An environment that has no public DNS can use [a self-signed certificate authority](https://docs.cloudera.com/cloudera-cloud-core/2.0/prerequisites/topics/ccc-preparing-private-ca-airgapped.html) instead of ACME validation. cert-manager requires an X.509 version 3 certificate that carries the basicConstraints and keyUsage extensions. 
 
@@ -594,7 +594,7 @@ openssl x509 -in ca.crt -noout -text \
 - The verification command returns Version: 3, X509v3 Basic Constraints: critical CA:TRUE, and X509v3 Key Usage: critical Digital Signature, Certificate Sign, CRL Sign.
 
 
-#### 1.7.2 Import the Root CA to all nodes 
+#### 2.7.2 Import the Root CA to all nodes 
 
 - This is the key step for resolving `x509: certificate signed by unknown authority`.
 
@@ -635,7 +635,7 @@ done
 
 
 
-#### 1.7.3  Generate CCC and CCF wildcard certificates
+#### 2.7.3  Generate CCC and CCF wildcard certificates
 
 - Use a single certificate that includes two wildcard domains. 
 
@@ -665,7 +665,6 @@ DNS.3=ccc.ecscloud.iopscloud.cloudera.com
 DNS.4=ccf.ecscloud.iopscloud.cloudera.com
 EOF
 
-
 # Issue certificates using a Root CA:
 openssl x509 -req \
   -in ccc.csr \
@@ -676,7 +675,6 @@ openssl x509 -req \
   -days 365 \
   -sha256 \
   -extfile ccc.ext
-
 
 # Verify the generated certificate
 openssl x509 \
@@ -700,7 +698,7 @@ install -m 0644 \
 update-ca-certificates
 ```
 
-#### 1.7.4  Generate LCM (Life Cycle Manager) host certificates
+#### 2.7.4  Generate LCM (Life Cycle Manager) host certificates
 
 ```bash
 openssl genrsa -out lcm.key 2048
@@ -740,9 +738,9 @@ openssl x509 \
 openssl verify -CAfile ca.crt lcm.crt
 ```
 
-## 2. Installing Cloudera Cloud Core in non-air-gapped environments
+## 3. Installing Cloudera Cloud Core in non-air-gapped environments
 
-### 2.1 create the base directory
+### 3.1 create the base directory
 
 - On node `feng-ccc1` as **`ubuntu`**, switch to **`root`**. All subsequent commands run as
 **`root`** on node `feng-ccc1` unless noted. SSH to other nodes stays **`ubuntu@`**.
@@ -754,7 +752,7 @@ cd /opt/ccc-installation
 ```
 
 
-### 2.2 Log in to Cloudera container registry and pull the CCC LCM installer image 
+### 3.2 Log in to Cloudera container registry and pull the CCC LCM installer image 
 
 - Install Podman on the installation node
 
@@ -779,7 +777,7 @@ podman pull "${IMAGE}"
 podman image exists "${IMAGE}" && echo "PASS ${IMAGE}"
 ```
 
-### 2.3 Create local Site OCI registry
+### 3.3 Create local Site OCI registry
 
 - Download and run the Docker Registry version 2 container on the node `feng-ccc1`.
 
@@ -887,7 +885,7 @@ podman rmi "${TARGET}"
 echo "PASS ${TARGET}"
 ```
 
-### 2.4 Generate the host inventory
+### 3.4 Generate the host inventory
 
 - Prepare installer config files (inventory.ini, inventory.yaml, site.yaml)
 
@@ -1005,10 +1003,9 @@ ext_net_pool: 10.129.80.10,10.129.83.250
 EOF
   ```
 
-### 2.5 Run the CCC LCM installer (unattended)
+### 3.5 Run the CCC LCM installer (unattended)
 
-- The life-cycle manager runs 13 idempotent stages in three groups, with the Kubernetes and cloud service stages taking most of the elapsed time.
-- Stages run in sequence. Because each one is idempotent, a stage that fails can be run again without undoing earlier work. Use the stage and group identifiers in the following tables with the stage selection options, and confirm the names for your release with the list option.
+- The life-cycle manager runs 13 idempotent stages in three groups, with the Kubernetes and cloud service stages taking most of the elapsed time. Stages run in sequence. Because each one is idempotent, a stage that fails can be run again without undoing earlier work. Use the stage and group identifiers in the following tables with the stage selection options, and confirm the names for your release with the list option.
 
 |Order |Stage |Action |Typical duration|
 |1 |preflight |Probes SSH access, checks the installer tools and validates the configured paths  |10 seconds|
@@ -1056,7 +1053,7 @@ podman run --rm --name ccc-lcm --network host \
   --unattended
 ```
 
- - Resume if failed in stage `reconcile_openstack`
+ - Resume if failed in stage `reconcile_openstack`.
   
 ```bash
 podman run --rm --name ccc-lcm --network host \
@@ -1084,9 +1081,9 @@ sudo podman logs -f ccc-lcm
 sudo tail -f /opt/ccc-installation/logs/installer-runtime-log-*.log
 ```
 
-### 2.6 Create `ClusterIssuer` and Switch the OpenStack ingress during the `reconcile_openstack` stage
+### 3.6 Create `ClusterIssuer` and Switch the OpenStack ingress during the `reconcile_openstack` stage
 
-####  2.6.1 Temporary handling
+####  3.6.1 Temporary handling
 
 - Create a CA Secret named `awc-lab-root-ca` in the `cert-manager` namespace, and create a `ClusterIssuer` named `awc-lab-ca`.
 
@@ -1178,7 +1175,7 @@ sudo kubectl --kubeconfig /etc/kubernetes/admin.conf \
 ```
 
 
-####  2.6.2 Release version 1.0.4 of the site OCI artifact (optional)
+####  3.6.2 Release version 1.0.4 of the site OCI artifact (optional)
 
 - First, download the OCI content layers for the current 1.0.3 artifact and extract them to: /tmp/ccc-site-ca.OHvxDT/extracted. Then, within this extracted copy:
   - Update the 26 instances of the Let's Encrypt issuer value in `infrastructure/config/feng-ccc/cluster-vars.yaml` to `awc-lab-ca`.
@@ -1280,9 +1277,9 @@ sudo kubectl --kubeconfig /etc/kubernetes/admin.conf \
   --overwrite reconcile.fluxcd.io/requestedAt="$(date +%s)"
 ```
 
-### 2.7  Modify the `libvirt` values for Nova and remove `--use-fqdn` setting during the `reconcile_openstack` stage
+### 3.7  Modify the `libvirt` values for Nova and remove `--use-fqdn` setting during the `reconcile_openstack` stage
 
-####  2.7.1 Temporary handling
+####  3.7.1 Temporary handling
 
 - Pause the entire `kustomize-controller` while keeping the `helm-controller` running:
 
@@ -1394,7 +1391,7 @@ virt_type = kvm
 [neutron]
 ```
 
-####  2.7.2 Release version 1.0.6 of the site OCI artifact (optional)
+####  3.7.2 Release version 1.0.6 of the site OCI artifact (optional)
 
 - Based on version 1.0.5, the only modification is to `clusters/feng-ccc/kustomizations.yaml`, where the following persistent patches have been added:
   - For Nova: configured with `virt_type=kvm`, `cpu_mode=custom`, and `cpu_models=Haswell-noTSX-IBRS`.
@@ -1498,7 +1495,6 @@ spec:
                                 value: --use-fqdn
                               - op: remove
                                 path: /spec/template/spec/containers/0/startupProbe/exec/command/9
-
 ```
 
 - Create an archive and push it, using a Flux config that has had its creation timestamp updated based on the artifact from version 1.0.5:
@@ -1535,7 +1531,7 @@ kubectl -n openstack get helmrelease nova
 ```
 
 
-## 17. Create OpenStack admin RC file and build CLI wrappers
+## 3.8 Create OpenStack admin RC file and build CLI wrappers
 
 - Verify the certificate
 
@@ -1645,7 +1641,7 @@ fi
 /opt/ccc-installation/bin/flux --version
 ```
 
-## 18. Open the OpenStack Dashboard (Horizon)
+## 3.9 Open the OpenStack Dashboard (Horizon)
 
 - log in using the username "admin" and the password "OPENSTACK_PASSWORD".
 
@@ -1660,28 +1656,28 @@ fi
 
 ### issue 1. SSL: CERTIFICATE_VERIFY_FAILED
 
-#### Errors
+**Errors**
 
 ```text
 [Deploy Cloud Stack:stderr] SSL exception connecting to https://keystone.ccc.ecscloud.iopscloud.cloudera.com/v3/auth/tokens: HTTPSConnectionPoohost='keystone.ccc.ecscloud.iopscloud.cloudera.com', port=443): Max retries exceeded with url: /v3/auth/tokens (Caused by SSLError(SSLCertVerificationError(1, '[SSLCERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1065)')))
 ```
 
-#### Root Cause
-  - None of the OpenStack public endpoint certificates can be issued because the `ClusterIssuer/letsencrypt` they reference does not exist in the cluster. Consequently, Traefik cannot locate the `keystone-tls-public` Secret and defaults to returning a self-signed certificate.
-  - The issue is not related to the client CA configuration; rather, the `ClusterIssuer` required by `cert-manager` is missing from the cluster:
+**Root Cause**
+- None of the OpenStack public endpoint certificates can be issued because the `ClusterIssuer/letsencrypt` they reference does not exist in the cluster. Consequently, Traeficannot locate the `keystone-tls-public` Secret and defaults to returning a self-signed certificate.
+- The issue is not related to the client CA configuration; rather, the `ClusterIssuer` required by `cert-manager` is missing from the cluster:
 
 ```text
 Referenced "ClusterIssuer" not found:
 clusterissuer.cert-manager.io "letsencrypt" not found
 ```
 
-#### Solution
-  - Please see 
+**Solution**
+- Please see 
 
 
 ### issue 2. KVM: entry failed, hardware error 0x8
 
-#### Errors
+**Errors**
 
 ```text
 kubectl -n openstack exec libvirt-libvirt-default-g2q79 \
@@ -1708,18 +1704,18 @@ DR6=00000000ffff0ff0 DR7=0000000000000400
 EFER=0000000000000000
 ```
 
-#### Root Cause
+**Root Cause**
 - The presence of `la57` in the host's `/proc/cpuinfo` indicates that its kernel is utilizing five-level paging. With five-level paging, the LA57 bit in the host's CR4 register is set to 1, and kernel addresses are 57-bit canonical addresses (e.g., `0xff11…`). If the KVM hypervisor (at the L0 level) handles the validation of these 57-bit canonical addresses—or the corresponding CR4 register checks—incorrectly, it can trigger "error 0x8." Upstream KVM has addressed such issues; around the time of the Linux 6.13 kernel release, a series of patches was introduced to correct canonical address checks related to LA57, including those involving VMX host-state fields.
 - When the `no5lvl` parameter is applied, Ubuntu switches to four-level paging. In this configuration, the LA57 bit in the host's CR4 register becomes 0, and addresses revert to the 48-bit range—effectively bypassing the code paths where these problematic checks occur.
 
-#### Solution
+**Root Cause**
 - Disable 5-level paging by adding no5lvl to the GRUB kernel boot parameters.
 - Please see [Set kernel sysctl settings on all nodes](https://fxu1024.github.io/docs/awc/ccc_installation/#7-set-kernel-sysctl-settings-on-all-nodes)
 
 
 ### issue 3. pod nova-compute is running but not healthy
 
-#### Root Cause
+**Root Cause**
 
 ```text
 socket.gethostname()
@@ -1750,7 +1746,7 @@ compute.ip-10-129-29-27.iopscloud.cloudera.com
 
 - When these do not match, the probe sends a `ping` to a queue that either does not exist or has no consumer, resulting in a timeout after 60 seconds.
   
-#### Solution
+**Root Cause**
 - For this specific deployment, removing `--use-fqdn` is a more direct and reliable approach.
 
 ```bash
