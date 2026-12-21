@@ -29,24 +29,26 @@ grand_parent: Anywhere Cloud
 
 ### 2.1 Pre-installation Checklist
 
-- License requirements: Get the paywall registry credential for accessing the following images. Save as /opt/ccc-installation/creds/paywall.txt.
+- License requirements: 
+  - The CCF installer requires a Cloudera-signed license.txt file in the same folder as your configuration file, and it stops the installation when the license is missing or not valid.
+  - The CCC installer requires the paywall registry credential for accessing the following images. Save as /opt/ccc-installation/creds/paywall.txt.
 
 |Category|Item|OCIRepository|
 |Cloudera Cloud Core|ccc-lcm|container.repository.cloudera.com/awc/cloudera/ccc-lcm:2.0.0-b.60|
 
-- [OCI Repository requirements]:() Provide two deployment manifests for Cloudera Cloud Core to deliver OCI artifacts. Please see [CCC Manifest Model](https://docs.cloudera.com/cloudera-cloud-core/2.0/introduction/topics/ccc-gitops-manifest-model.html).
+- [OCI Repository requirements:](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#33-create-local-site-oci-registry) Provide two deployment manifests for Cloudera Cloud Core to deliver OCI artifacts. 
 
 |Manifest  |Scope |OCI Repository|
 |Base manifest |Shared across every site that runs the same release|container.repository.cloudera.com/awc/cloudera/ccc-flux-manifest:2.0.0-b.148|
 |Site manifest |Generated for one site and versioned on every change|ip-10-129-29-27.iopscloud.cloudera.com:5000/awc-site|
 
-- [Network Requirements:](https://fxu1024.github.io/docs/awc/ccc_installation/#3-update-the-hostname-and-configure-network-interface):
+- [Network Requirements:](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#24-prerequisites---configure-network-interface-and-update-the-hostname):
   - Two upstream networks connect the CCC infrastructure. `COMPUTE_POOL_01_NET` (`10.129.28.0/22`) carries management, Ceph, and VXLAN tunnel traffic through `ens3`. `SE_INTERNAL_NET` (`10.129.80.0/22`) provides external connectivity through `ens8` and `br-ex`; CCC exposes it internally as the flat OpenStack `external-net`.
   - CCF and AWC use separate OpenStack VXLAN tenant networks. Both use `192.168.101.0/24`, but they have different VNIs and separate HA routers.
 
 ![](../../assets/images/awc/ccc005.png)
 
-- [Hardware requirements:](https://fxu1024.github.io/docs/awc/ccc_installation/#2-launch-three-openstack-virtual-machines). 6 VMs recommended, with a minimum of 4 VMs required.
+- [Hardware requirements:](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#22-prerequisites---openstack-virtual-machines). 6 VMs recommended, with a minimum of 4 VMs required.
 
 |IP addresss |hostname |OS |description|Hardware Size|
 |10.129.80.140|ip-10-129-80-140.iopscloud.cloudera.com |Centos 8.4|FREEIPA Server|2 vcores, 8GB RAM, 40GB disk|
@@ -56,11 +58,11 @@ grand_parent: Anywhere Cloud
 |10.129.29.61|ip-10-129-29-61.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 3|32 vcores, 128GB RAM, 500 GB disk|
 |10.129.31.43|ip-10-129-31-43.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 3|32 vcores, 128GB RAM, 500 GB disk|
 
-- [Storage requirements:]() Prepare data disks for Rook Ceph OSD discovery.
+- [Storage requirements:](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#26-prerequisites---prepare-data-disks-for-rook-ceph-osd-discovery) Prepare data disks for Rook Ceph OSD discovery.
 
-- [DNS requirements:]() Create the CCC wildcard DNS records.
+- [DNS requirements:](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#23-prerequisites---ccc-wildcard-dns-records) Create the CCC wildcard DNS records.
 
-- [CA requirements:]() Create certificate authority and the endpoint certificates.
+- [CA requirements:](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#28-prerequisites---certificate-authority-and-the-endpoint-certificates) Create certificate authority and the endpoint certificates.
 
 ```
 /opt/private-ca/
@@ -71,9 +73,9 @@ grand_parent: Anywhere Cloud
 └── lcm.key      # Life Cycle Manager's host private key
 ```
 
-- [Enable Passwordless SSH]() for the CCC installer.
+- [Enable Passwordless SSH](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#25-prerequisites---enable-passwordless-ssh) for the CCC installer.
 
-- [Set kernel sysctl settings]() on all nodes.
+- [Set kernel sysctl settings](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#27-prerequisites---set-kernel-sysctl-settings-on-all-nodes) on all nodes.
 
 
 ### 2.2 Prerequisites - Openstack Virtual Machines
@@ -217,7 +219,7 @@ sudo mv /etc/netplan/50-cloud-init.yaml /tmp/50-cloud-init.yaml.bak
 ls /etc/netplan/
 
 # Create a unified Netplan configuration
-# According to the [Open vSwitch documentation](https://docs.openvswitch.org/en/stable/faq/issues/), physical network interfaces added to an OVS bridge should not have IP addresses configured directly on them. If the host machine requires an IP address on that network, the IP address should be configured on an internal interface of the OVS bridge, rather than on the physical network interface itself.
+# According to the https://docs.openvswitch.org/en/stable/faq/issues/, physical network interfaces added to an OVS bridge should not have IP addresses configured directly on them. If the host machine requires an IP address on that network, the IP address should be configured on an internal interface of the OVS bridge, rather than on the physical network interface itself.
 export ens3_mac="fa:16:3e:be:54:22"
 export ens8_mac="fa:16:3e:4d:69:d6"
 sudo tee /etc/netplan/60-ccc-network.yaml <<EOF
@@ -1661,7 +1663,7 @@ fi
 
 **Root Cause**
 - None of the OpenStack public endpoint certificates can be issued because the `ClusterIssuer/letsencrypt` they reference does not exist in the cluster. Consequently, Traeficannot locate the `keystone-tls-public` Secret and defaults to returning a self-signed certificate.
-- The issue is not related to the client CA configuration; rather, the `ClusterIssuer` required by `cert-manager` is missing from the cluster:
+- The issue is not related to the client CA configuration; rather, the `ClusterIssuer` required by `cert-manager` is missing from the cluster.
 
 ```text
 Referenced "ClusterIssuer" not found:
@@ -1669,7 +1671,7 @@ clusterissuer.cert-manager.io "letsencrypt" not found
 ```
 
 **Solution**
-- Please see 
+- Replace the Default Let's Encrypt Certificate with a Custom CA-Signed Certificate. Please see ["Create ClusterIssuer and Switch the OpenStack ingress"](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#36-create-clusterissuer-and-switch-the-openstack-ingress-during-the-reconcile_openstack-stage)
 
 
 ### issue 2. KVM: entry failed, hardware error 0x8
@@ -1707,7 +1709,7 @@ EFER=0000000000000000
 
 **Solution**
 - Disable 5-level paging by adding no5lvl to the GRUB kernel boot parameters.
-- Please see [Set kernel sysctl settings on all nodes](https://fxu1024.github.io/docs/awc/ccc_installation/#7-set-kernel-sysctl-settings-on-all-nodes)
+- Please see [Set kernel sysctl settings on all nodes](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#27-prerequisites---set-kernel-sysctl-settings-on-all-nodes).
 
 
 ### issue 3. pod nova-compute is running but not healthy
@@ -1767,5 +1769,5 @@ kubectl -n openstack get daemonset nova-compute-default -o json |
 # 8 --liveness-probe
 # 9 --use-fqdn
 ```
-- Please see.
+- Please see ["remove --use-fqdn setting"](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#37--modify-the-libvirt-values-for-nova-and-remove---use-fqdn-setting-during-the-reconcile_openstack-stage).
 
