@@ -14,8 +14,9 @@ grand_parent: Anywhere Cloud
 
 ---
 
-## 1. Layered Cloud Architecture: Kubernetes-Managed OpenStack with VM-Based Kubernetes Clusters
+## 1. Kubernetes-Managed OpenStack with VM-Based Kubernetes Clusters
 
+- This document provides guidance on deploying the AWC 2.0 on Platform9 virtual machines. The key distinguishing feature of this deployment is its layered cloud architecture, which combines **Kubernetes-managed OpenStack with VM-based Kubernetes clusters**.
 - The architecture uses four types of Kubernetes clusters to separate infrastructure services, cloud management, platform management, and data service workloads.
   - CCC infrastructure cluster: Runs on the CCC nodes and hosts OpenStack, Ceph, and supporting infrastructure services. OpenStack manages compute, networking, and storage resources; Nova uses QEMU and libvirt on the compute hosts to run virtual machines.
   - CCF cloud services cluster: Runs on OpenStack VMs and hosts Cloudera Cloud Factory (CCF) and its supporting services. CCF provides a management interface for cloud resources and projects.
@@ -39,8 +40,8 @@ grand_parent: Anywhere Cloud
 - [OCI Repository requirements:](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#33-create-local-site-oci-registry) Provide two deployment manifests for Cloudera Cloud Core to deliver OCI artifacts. 
 
 |Manifest  |Scope |OCI Repository|
-|Base manifest |Shared across every site that runs the same release|container.repository.cloudera.com/awc/cloudera/ccc-flux-manifest:2.0.0-b.148|
-|Site manifest |Generated for one site and versioned on every change|ip-10-129-29-27.iopscloud.cloudera.com:5000/awc-site|
+|Base manifest |Helm releases for all services, the chart and image versions, and the Flux controller manifests|container.repository.cloudera.com/awc/cloudera/ccc-flux-manifest:2.0.0-b.148|
+|Site manifest |Site cluster variables, the encrypted service passwords, and the registry source definitions|ip-10-129-29-27.iopscloud.cloudera.com:5000/awc-site|
 
 - [Network Requirements:](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#24-prerequisites---configure-network-interface-and-update-the-hostname):
   - Two upstream networks connect the CCC infrastructure. `COMPUTE_POOL_01_NET` (`10.129.28.0/22`) carries management, Ceph, and VXLAN tunnel traffic through `ens3`. `SE_INTERNAL_NET` (`10.129.80.0/22`) provides external connectivity through `ens8` and `br-ex`; CCC exposes it internally as the flat OpenStack `external-net`.
@@ -48,7 +49,7 @@ grand_parent: Anywhere Cloud
 
 ![](../../assets/images/awc/ccc005.png)
 
-- [Hardware requirements:](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#22-prerequisites---openstack-virtual-machines). 6 VMs recommended, with a minimum of 4 VMs required.
+- [Hardware requirements:](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#22-prerequisites---openstack-virtual-machines) 6 VMs recommended, with a minimum of 4 VMs required.
 
 |IP addresss |hostname |OS |description|Hardware Size|
 |10.129.80.140|ip-10-129-80-140.iopscloud.cloudera.com |Centos 8.4|FREEIPA Server|2 vcores, 8GB RAM, 40GB disk|
@@ -739,7 +740,7 @@ openssl verify -CAfile ca.crt lcm.crt
 
 ## 3. Installing Cloudera Cloud Core in non-air-gapped environments
 
-### 3.1 create the base directory
+### 3.1 Create the base directory
 
 - On node `feng-ccc1` as **`ubuntu`**, switch to **`root`**. All subsequent commands run as
 **`root`** on node `feng-ccc1` unless noted. SSH to other nodes stays **`ubuntu@`**.
@@ -920,8 +921,7 @@ ip-10-129-31-43.iopscloud.cloudera.com
 kube_node
 kube_control_plane
 EOF
-  
-  
+
 PAYWALL_CREDS=/opt/ccc-installation/creds/paywall.txt
 HARBOR_CREDS=/opt/ccc-installation/creds/harbor.txt
 
@@ -979,7 +979,6 @@ storage_disk_selection:
   ip-10-129-31-43.iopscloud.cloudera.com:
     - /dev/vdb
 EOF
-  
   
 cat >/opt/ccc-installation/config/site.yaml <<EOF
 base_domain: ccc.ecscloud.iopscloud.cloudera.com
@@ -1671,7 +1670,7 @@ clusterissuer.cert-manager.io "letsencrypt" not found
 ```
 
 **Solution**
-- Replace the Default Let's Encrypt Certificate with a Custom CA-Signed Certificate. Please see ["Create ClusterIssuer and Switch the OpenStack ingress"](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#36-create-clusterissuer-and-switch-the-openstack-ingress-during-the-reconcile_openstack-stage)
+- Replace the Default Let's Encrypt Certificate with a Custom CA-Signed Certificate. Please see ["Create ClusterIssuer and Switch the OpenStack ingress"](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#36-create-clusterissuer-and-switch-the-openstack-ingress-during-the-reconcile_openstack-stage).
 
 
 ### issue 2. KVM: entry failed, hardware error 0x8
@@ -1709,7 +1708,7 @@ EFER=0000000000000000
 
 **Solution**
 - Disable 5-level paging by adding no5lvl to the GRUB kernel boot parameters.
-- Please see [Set kernel sysctl settings on all nodes](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#27-prerequisites---set-kernel-sysctl-settings-on-all-nodes).
+- Please see ["Set kernel sysctl settings on all nodes"](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#27-prerequisites---set-kernel-sysctl-settings-on-all-nodes).
 
 
 ### issue 3. pod nova-compute is running but not healthy
