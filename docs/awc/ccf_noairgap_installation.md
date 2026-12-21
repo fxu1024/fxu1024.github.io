@@ -16,21 +16,17 @@ grand_parent: Anywhere Cloud
 
 ## 1. Prerequisites
 
-- Continue from the completed [CSK installation](https://fxu1024.github.io/docs/awc/csk_installation/).
+### 2.1 Pre-installation Checklist
 
-- Get the paywall registry credential for accessing the following images. Save as /opt/ccc-installation/creds/paywall.txt.
+- Continue from the completed [CCC installation](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#deploying-cloudera-cloud-core-on-platform9-in-non-air-gapped-environments).
 
-|Category|Item|Registry|
-|Cloudera Cloud Core|ccc-lcm|container.repository.cloudera.com/ccc-lcm/ccc-lcm:1.1.0-b50|
-|Cloudera Service for Kubernetes|openstack-cloud-controller-manager|container.repository.cloudera.com/cloudera-thirdparty-helm/openstack-cloud-controller-manager:2.34.0|
-|Cloudera Service for Kubernetes|cinder-csi-plugin|container.repository.cloudera.com/cloudera-thirdparty-helm/openstack-cinder-csi:2.34.0|
-|Cloudera Service for Kubernetes|kubelet-csr-approver|container.repository.cloudera.com/cloudera-thirdparty-helm/kubelet-csr-approver:1.2.14|
-|Cloudera Service for Kubernetes|metrics-server|container.repository.cloudera.com/cloudera-thirdparty-helm/metrics-server:3.13.0|
-|Cloudera Service for Kubernetes|csk-install|container.repository.cloudera.com/cloudera/taikun-csk-cluster-manager:1.0.0-b4|
-|Cloudera Cloud Factory|flux|container.repository.cloudera.com/cloudera/taikun/flux-latest:1.0.0-b23|
-|Cloudera Cloud Factory|ccf-install|container.repository.cloudera.com/cloudera/ccf-install:1.0.0-b6|
-|Anywhere Cloud|anywhere-cloud|container.repository.cloudera.com/cloudera-helm/awc-core/anywhere-cloud:1.0.0-b24|
-|Anywhere Cloud|Data Services Marketplace|container.repository.cloudera.com/cloudera/awc/marketplace:latest|
+- License requirements: 
+  - The CCF installer requires a Cloudera-signed license.txt file in the same folder as your configuration file, and it stops the installation when the license is missing or not valid.
+  - The CCF installer requires the paywall registry credential for accessing the following images. Save as /opt/ccc-installation/creds/paywall.txt.
+
+|Category|Item|OCIRepository|
+|Cloudera Cloud Factory|ccf installer|container.repository.cloudera.com/awc/cloudera/ccf-install:2.0.0-b.25|
+|Cloudera Cloud Factory|ccf flux manifest|container.repository.cloudera.com/awc/cloudera/taikun/ccf:2.0.0-b.369|
 
 - Create the [wildcard records](https://fxu1024.github.io/docs/awc/ccf_installation/#6-manually-create-ccc-dns-entries) to covers all service hostnames.
 

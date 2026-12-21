@@ -35,13 +35,14 @@ grand_parent: Anywhere Cloud
   - The CCC installer requires the paywall registry credential for accessing the following images. Save as /opt/ccc-installation/creds/paywall.txt.
 
 |Category|Item|OCIRepository|
-|Cloudera Cloud Core|ccc-lcm|container.repository.cloudera.com/awc/cloudera/ccc-lcm:2.0.0-b.60|
+|Cloudera Cloud Core|ccc installer|container.repository.cloudera.com/awc/cloudera/ccc-lcm:2.0.0-b.60|
+|Cloudera Cloud Core|ccc flux manifest|container.repository.cloudera.com/awc/cloudera/ccc-flux-manifest:2.0.0-b.148|
 
 - [OCI Repository requirements:](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#33-create-local-site-oci-registry) Provide two deployment manifests for Cloudera Cloud Core to deliver OCI artifacts. 
 
 |Manifest  |Scope |OCI Repository|
 |Base manifest |Helm releases for all services, the chart and image versions, and the Flux controller manifests|container.repository.cloudera.com/awc/cloudera/ccc-flux-manifest:2.0.0-b.148|
-|Site manifest |Site cluster variables, the encrypted service passwords, and the registry source definitions|ip-10-129-29-27.iopscloud.cloudera.com:5000/awc-site|
+|Site manifest |Local site cluster variables, the encrypted service passwords, and the registry source definitions|ip-10-129-29-27.iopscloud.cloudera.com:5000/awc-site|
 
 - [Network Requirements:](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#24-prerequisites---configure-network-interface-and-update-the-hostname):
   - Two upstream networks connect the CCC infrastructure. `COMPUTE_POOL_01_NET` (`10.129.28.0/22`) carries management, Ceph, and VXLAN tunnel traffic through `ens3`. `SE_INTERNAL_NET` (`10.129.80.0/22`) provides external connectivity through `ens8` and `br-ex`; CCC exposes it internally as the flat OpenStack `external-net`.
@@ -1529,7 +1530,9 @@ kubectl -n openstack get helmrelease nova
 ```
 
 
-## 3.8 Create OpenStack admin RC file and build CLI wrappers
+# 4. Post-installation steps
+
+## 4.1 Create OpenStack admin RC file and build CLI wrappers
 
 - Verify the certificate
 
@@ -1639,7 +1642,75 @@ fi
 /opt/ccc-installation/bin/flux --version
 ```
 
-## 3.9 Open the OpenStack Dashboard (Horizon)
+## 4.2 Verify GitOps reconciliation
+
+- Confirm that Flux reached both manifests and reconciled every release from the internal registry. Ensure that the Ready status is **True** for all resources.
+
+```bash
+/opt/ccc-installation/bin/flux get all
+# Expected results:
+#
+# NAME                            REVISION                    SUSPENDED READY MESSAGE                                                  
+# ocirepository/ccc-base-manifest 2.0.0-b.148@sha256:d5a9e40e False     True  stored artifact for digest '2.0.0-b.148@sha256:d5a9e40e'  
+# ocirepository/ccc-site-manifest 1.0.7@sha256:d824c5e3       False     True  stored artifact for digest '1.0.7@sha256:d824c5e3'        
+# 
+# NAME                                                        REVISION  SUSPENDED READY MESSAGE                  
+# helmrepository/cloudera-helm                                          False     True  Helm repository is Ready  
+# helmrepository/cloudera-helm-ccc-charts                               False     True  Helm repository is Ready  
+# helmrepository/cloudera-thirdparty-helm                               False     True  Helm repository is Ready  
+# helmrepository/cloudera-thirdparty-helm-ccc-charts                    False     True  Helm repository is Ready  
+# helmrepository/cloudera-thirdparty-helm-ccc-storage-charts            False     True  Helm repository is Ready  
+# 
+# NAME                                              REVISION                  SUSPENDED READY MESSAGE                                                                 
+# helmchart/cert-manager-cert-manager               v1.21.1-fips              False     True  pulled 'hardened/cert-manager' chart with version 'v1.21.1-fips'        
+# helmchart/default-helm-toolkit                    2026.1.30+a4d452157       False     True  pulled 'helm-toolkit' chart with version '2026.1.30+a4d452157'          
+# helmchart/ingress-traefik-ingress-traefik         38.0.2                    False     True  pulled 'traefik' chart with version '38.0.2'                            
+# helmchart/monitoring-alloy-logs-scraper           1.11.0                    False     True  pulled 'alloy' chart with version '1.11.0'                              
+# helmchart/monitoring-alloy-metrics-scraper        1.11.0                    False     True  pulled 'alloy' chart with version '1.11.0'                              
+# helmchart/monitoring-grafana-postgresql           18.4.0                    False     True  pulled 'postgresql' chart with version '18.4.0'                         
+# helmchart/monitoring-kube-prometheus-stack        91.5.3                    False     True  pulled 'hardened/kube-prometheus-stack' chart with version '91.5.3'     
+# helmchart/monitoring-loki                         6.29.0                    False     True  pulled 'loki' chart with version '6.29.0'                               
+# helmchart/monitoring-mimir                        6.1.0                     False     True  pulled 'mimir-distributed' chart with version '6.1.0'                   
+# helmchart/monitoring-prometheus-operator-crds     13.0.1                    False     True  pulled 'prometheus-operator-crds' chart with version '13.0.1'           
+# helmchart/openstack-barbican                      2026.1.57+a43131a29       False     True  pulled 'barbican' chart with version '2026.1.57+a43131a29'              
+# helmchart/openstack-cinder                        2026.1.73+a39ebbeb1       False     True  pulled 'cinder' chart with version '2026.1.73+a39ebbeb1'                
+# helmchart/openstack-glance                        2026.1.67+a39ebbeb1       False     True  pulled 'glance' chart with version '2026.1.67+a39ebbeb1'                
+# helmchart/openstack-horizon                       2026.1.46+0b20d4296       False     True  pulled 'horizon' chart with version '2026.1.46+0b20d4296'               
+# helmchart/openstack-keystone                      2026.1.61+a39ebbeb1       False     True  pulled 'keystone' chart with version '2026.1.61+a39ebbeb1'              
+# helmchart/openstack-libvirt                       2026.1.41+07a418eb6       False     True  pulled 'libvirt' chart with version '2026.1.41+07a418eb6'               
+# helmchart/openstack-manila                        2026.1.55+1b5a344e2-cldr  False     True  pulled 'openstack/manila' chart with version '2026.1.55+1b5a344e2-cldr' 
+# helmchart/openstack-mariadb                       2026.1.36+07a418eb6       False     True  pulled 'mariadb' chart with version '2026.1.36+07a418eb6'               
+# helmchart/openstack-mariadb-backup                0.2.0                     False     True  pulled 'mariadb-backup' chart with version '0.2.0'                      
+# helmchart/openstack-memcached                     2026.1.35+07a418eb6       False     True  pulled 'memcached' chart with version '2026.1.35+07a418eb6'             
+# helmchart/openstack-neutron                       2026.1.107+a39ebbeb1      False     True  pulled 'neutron' chart with version '2026.1.107+a39ebbeb1'              
+# helmchart/openstack-nova                          2026.1.88+f5785cd98       False     True  pulled 'nova' chart with version '2026.1.88+f5785cd98'                  
+# helmchart/openstack-octavia                       2026.1.54+fff2b9ab5       False     True  pulled 'octavia' chart with version '2026.1.54+fff2b9ab5'               
+# helmchart/openstack-openstack-billing-exporter    0.1.1                     False     True  pulled 'openstack-billing-exporter' chart with version '0.1.1'          
+# helmchart/openstack-openvswitch                   2026.1.37+07a418eb6       False     True  pulled 'openvswitch' chart with version '2026.1.37+07a418eb6'           
+# helmchart/openstack-placement                     2026.1.58+a39ebbeb1       False     True  pulled 'placement' chart with version '2026.1.58+a39ebbeb1'             
+# helmchart/openstack-prometheus-openstack-exporter 2026.1.0                  False     True  pulled 'prometheus-openstack-exporter' chart with version '2026.1.0'    
+# helmchart/openstack-rabbitmq                      2026.1.40+07a418eb6       False     True  pulled 'rabbitmq' chart with version '2026.1.40+07a418eb6'              
+# helmchart/openstack-radosgw-openstack             2026.1.40+07a418eb6       False     True  pulled 'ceph-rgw' chart with version '2026.1.40+07a418eb6'              
+# helmchart/openstack-redis                         2026.1.0                  False     True  pulled 'redis' chart with version '2026.1.0'                            
+# helmchart/openstack-rook-ceph-client-config       1.1.2                     False     True  pulled 'rook-ceph-client-config' chart with version '1.1.2'             
+# helmchart/reflector-system-helm-toolkit           6.1.47                    False     True  pulled 'reflector' chart with version '6.1.47'                          
+# helmchart/rook-ceph-ceph-csi-drivers              1.0.4                     False     True  pulled 'ceph-csi-drivers' chart with version '1.0.4'                    
+# helmchart/rook-ceph-rook-ceph-cluster             v1.20.7                   False     True  pulled 'rook-ceph-cluster' chart with version 'v1.20.7'                 
+# helmchart/rook-ceph-rook-ceph-operator            v1.20.10                  False     True  pulled 'rook-ceph' chart with version 'v1.20.10'                        
+# helmchart/rook-ceph-rook-ceph-services            1.0.0                     False     True  pulled 'rook-ceph-ext-mon-svc' chart with version '1.0.0'               
+# 
+# NAME                                REVISION                    SUSPENDED READY MESSAGE                                       
+# kustomization/bootstrap             2.0.0-b.148@sha256:d5a9e40e False     True  Applied revision: 2.0.0-b.148@sha256:d5a9e40e 
+# kustomization/cluster-vars          1.0.7@sha256:d824c5e3       False     True  Applied revision: 1.0.7@sha256:d824c5e3       
+# kustomization/flux-system           1.0.7@sha256:d824c5e3       False     True  Applied revision: 1.0.7@sha256:d824c5e3       
+# kustomization/infrastructure        2.0.0-b.148@sha256:d5a9e40e False     True  Applied revision: 2.0.0-b.148@sha256:d5a9e40e 
+# kustomization/infrastructure-config 1.0.7@sha256:d824c5e3       False     True  Applied revision: 1.0.7@sha256:d824c5e3       
+# kustomization/platform-apps         2.0.0-b.148@sha256:d5a9e40e False     True  Applied revision: 2.0.0-b.148@sha256:d5a9e40e 
+# kustomization/storage-apps          2.0.0-b.148@sha256:d5a9e40e False     True  Applied revision: 2.0.0-b.148@sha256:d5a9e40e 
+# kustomization/versions              2.0.0-b.148@sha256:d5a9e40e False     True  Applied revision: 2.0.0-b.148@sha256:d5a9e40e       
+```
+
+## 4.2 Confirm the service endpoints
 
 - log in using the username "admin" and the password "OPENSTACK_PASSWORD".
 
@@ -1649,6 +1720,16 @@ fi
 
 ![](../../assets/images/awc/ccc004.png)
 
+
+## 4.3 Collect the generated credentials and the site encryption key
+
+- Collect the credential files and the site encryption key that the installer writes into the data directory for the next installation phase, and store them securely.
+
+|File  |Content|
+|/opt/ccc-installation/credentials/ccf-app-credentials.yaml|Application credentials that Cloudera Cloud Factory and Cloudera Service for Kubernetes use|
+|/opt/ccc-installation/credentials/ccf-s3-credentials.yaml|Object store bucket details for Cloudera Cloud Factory database backups|
+|/opt/ccc-installation/kubeconfig/admin.conf|Cluster configuration file for administrative access|
+|/opt/ccc-installation/keys/feng-ccc/age.txt|The site encryption key decrypts every service password in the site manifest|
 
 ## Troubleshooting Reference
 
@@ -1661,7 +1742,7 @@ fi
 ```
 
 **Root Cause**
-- None of the OpenStack public endpoint certificates can be issued because the `ClusterIssuer/letsencrypt` they reference does not exist in the cluster. Consequently, Traeficannot locate the `keystone-tls-public` Secret and defaults to returning a self-signed certificate.
+- None of the OpenStack public endpoint certificates can be issued because the `ClusterIssuer/letsencrypt` they reference does not exist in the cluster. Consequently, Traefik cannot locate the `keystone-tls-public` Secret and defaults to returning a self-signed certificate.
 - The issue is not related to the client CA configuration; rather, the `ClusterIssuer` required by `cert-manager` is missing from the cluster.
 
 ```text
