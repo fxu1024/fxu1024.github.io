@@ -54,11 +54,11 @@ grand_parent: Anywhere Cloud
 
 |IP addresss |hostname |OS |description|Hardware Size|
 |10.129.80.140|ip-10-129-80-140.iopscloud.cloudera.com |Centos 8.4|FREEIPA Server|2 vcores, 8GB RAM, 40GB disk|
-|10.129.29.27|ip-10-129-29-27.iopscloud.cloudera.com |Centos 8.4|FREEIPA Server|2 vcores, 8GB RAM, 40GB disk|
-|10.129.30.253|ip-10-129-30-253.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 1|32 vcores, 128GB RAM, 500GB disk|
-|10.129.28.82|ip-10-129-28-82.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 2|32 vcores, 128GB RAM, 500 GB disk|
-|10.129.29.61|ip-10-129-29-61.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 3|32 vcores, 128GB RAM, 500 GB disk|
-|10.129.31.43|ip-10-129-31-43.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 3|32 vcores, 128GB RAM, 500 GB disk|
+|10.129.29.27|ip-10-129-29-27.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 1|32 vcores, 128GB RAM, 500GB disk|
+|10.129.30.253|ip-10-129-30-253.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 2|32 vcores, 128GB RAM, 500GB disk|
+|10.129.28.82|ip-10-129-28-82.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 3|32 vcores, 128GB RAM, 500 GB disk|
+|10.129.29.61|ip-10-129-29-61.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 4|32 vcores, 128GB RAM, 500 GB disk|
+|10.129.31.43|ip-10-129-31-43.iopscloud.cloudera.com |Ubuntu 24.04|CCC Node 5|32 vcores, 128GB RAM, 500 GB disk|
 
 - [Storage requirements:](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#26-prerequisites---prepare-data-disks-for-rook-ceph-osd-discovery) Prepare data disks for Rook Ceph OSD discovery.
 
@@ -1710,7 +1710,7 @@ fi
 # kustomization/versions              2.0.0-b.148@sha256:d5a9e40e False     True  Applied revision: 2.0.0-b.148@sha256:d5a9e40e       
 ```
 
-## 4.2 Confirm the service endpoints
+## 4.3 Confirm the service endpoints
 
 - log in using the username "admin" and the password "OPENSTACK_PASSWORD".
 
@@ -1721,7 +1721,7 @@ fi
 ![](../../assets/images/awc/ccc004.png)
 
 
-## 4.3 Collect the generated credentials and the site encryption key
+## 4.4 Collect the generated credentials and the site encryption key
 
 - Collect the credential files and the site encryption key that the installer writes into the data directory for the next installation phase, and store them securely.
 
@@ -1731,9 +1731,9 @@ fi
 |/opt/ccc-installation/kubeconfig/admin.conf|Cluster configuration file for administrative access|
 |/opt/ccc-installation/keys/feng-ccc/age.txt|The site encryption key decrypts every service password in the site manifest|
 
-## Troubleshooting Reference
+# 5. Troubleshooting Reference
 
-### issue 1. SSL: CERTIFICATE_VERIFY_FAILED
+## issue 1. SSL: CERTIFICATE_VERIFY_FAILED
 
 **Errors**
 
@@ -1754,7 +1754,7 @@ clusterissuer.cert-manager.io "letsencrypt" not found
 - Replace the Default Let's Encrypt Certificate with a Custom CA-Signed Certificate. Please see ["Create ClusterIssuer and Switch the OpenStack ingress"](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#36-create-clusterissuer-and-switch-the-openstack-ingress-during-the-reconcile_openstack-stage).
 
 
-### issue 2. KVM: entry failed, hardware error 0x8
+## issue 2. KVM: entry failed, hardware error 0x8
 
 **Errors**
 
@@ -1792,7 +1792,7 @@ EFER=0000000000000000
 - Please see ["Set kernel sysctl settings on all nodes"](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#27-prerequisites---set-kernel-sysctl-settings-on-all-nodes).
 
 
-### issue 3. pod nova-compute is running but not healthy
+## issue 3. pod nova-compute is running but not healthy
 
 **Root Cause**
 
