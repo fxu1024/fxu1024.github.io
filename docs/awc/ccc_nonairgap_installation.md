@@ -431,7 +431,7 @@ for node in "${NODES[@]}"; do
 done
 ```
 
-### 1.5 Prerequisites - Prepare data disks for Rook Ceph OSD discovery
+### 2.6 Prerequisites - Prepare data disks for Rook Ceph OSD discovery
 
 - Each node has 500GB data disks. Use the `/dev/vdb` (kernel names differ per node).
 
@@ -454,7 +454,7 @@ for node in "${NODES[@]}"; do
 done
 ```
 
-### 2.6 Prerequisites - Set kernel sysctl settings on all nodes
+### 2.7 Prerequisites - Set kernel sysctl settings on all nodes
 
 - update sysctl parameters.
 
@@ -539,10 +539,10 @@ done
 ```
 
 
-### 2.7 Prerequisites - Certificate authority and the endpoint certificates
+### 2.8 Prerequisites - Certificate authority and the endpoint certificates
 
 
-#### 2.7.1  Generate a self-signed certificate authority
+#### 2.8.1  Generate a self-signed certificate authority
 
 - An environment that has no public DNS can use [a self-signed certificate authority](https://docs.cloudera.com/cloudera-cloud-core/2.0/prerequisites/topics/ccc-preparing-private-ca-airgapped.html) instead of ACME validation. cert-manager requires an X.509 version 3 certificate that carries the basicConstraints and keyUsage extensions. 
 
@@ -593,8 +593,7 @@ openssl x509 -in ca.crt -noout -text \
 
 - The verification command returns Version: 3, X509v3 Basic Constraints: critical CA:TRUE, and X509v3 Key Usage: critical Digital Signature, Certificate Sign, CRL Sign.
 
-
-#### 2.7.2 Import the Root CA to all nodes 
+#### 2.8.2 Import the Root CA to all nodes 
 
 - This is the key step for resolving `x509: certificate signed by unknown authority`.
 
@@ -633,9 +632,7 @@ done
 
 - The above command `update-ca-certificates` updates the system CA Trust Store: **`/etc/ssl/certs/ca-certificates.crt`**.
 
-
-
-#### 2.7.3  Generate CCC and CCF wildcard certificates
+#### 2.8.3  Generate CCC and CCF wildcard certificates
 
 - Use a single certificate that includes two wildcard domains. 
 
@@ -698,7 +695,7 @@ install -m 0644 \
 update-ca-certificates
 ```
 
-#### 2.7.4  Generate LCM (Life Cycle Manager) host certificates
+#### 2.8.4  Generate LCM (Life Cycle Manager) host certificates
 
 ```bash
 openssl genrsa -out lcm.key 2048
@@ -1175,7 +1172,7 @@ sudo kubectl --kubeconfig /etc/kubernetes/admin.conf \
 ```
 
 
-####  3.6.2 Release version 1.0.4 of the site OCI artifact (optional)
+####  3.6.2 Releaseing version 1.0.4 of the site OCI artifact (optional)
 
 - First, download the OCI content layers for the current 1.0.3 artifact and extract them to: /tmp/ccc-site-ca.OHvxDT/extracted. Then, within this extracted copy:
   - Update the 26 instances of the Let's Encrypt issuer value in `infrastructure/config/feng-ccc/cluster-vars.yaml` to `awc-lab-ca`.
@@ -1391,7 +1388,7 @@ virt_type = kvm
 [neutron]
 ```
 
-####  3.7.2 Release version 1.0.6 of the site OCI artifact (optional)
+####  3.7.2 Releasing version 1.0.6 of the site OCI artifact (optional)
 
 - Based on version 1.0.5, the only modification is to `clusters/feng-ccc/kustomizations.yaml`, where the following persistent patches have been added:
   - For Nova: configured with `virt_type=kvm`, `cpu_mode=custom`, and `cpu_models=Haswell-noTSX-IBRS`.
@@ -1708,7 +1705,7 @@ EFER=0000000000000000
 - The presence of `la57` in the host's `/proc/cpuinfo` indicates that its kernel is utilizing five-level paging. With five-level paging, the LA57 bit in the host's CR4 register is set to 1, and kernel addresses are 57-bit canonical addresses (e.g., `0xff11…`). If the KVM hypervisor (at the L0 level) handles the validation of these 57-bit canonical addresses—or the corresponding CR4 register checks—incorrectly, it can trigger "error 0x8." Upstream KVM has addressed such issues; around the time of the Linux 6.13 kernel release, a series of patches was introduced to correct canonical address checks related to LA57, including those involving VMX host-state fields.
 - When the `no5lvl` parameter is applied, Ubuntu switches to four-level paging. In this configuration, the LA57 bit in the host's CR4 register becomes 0, and addresses revert to the 48-bit range—effectively bypassing the code paths where these problematic checks occur.
 
-**Root Cause**
+**Solution**
 - Disable 5-level paging by adding no5lvl to the GRUB kernel boot parameters.
 - Please see [Set kernel sysctl settings on all nodes](https://fxu1024.github.io/docs/awc/ccc_installation/#7-set-kernel-sysctl-settings-on-all-nodes)
 
@@ -1746,7 +1743,7 @@ compute.ip-10-129-29-27.iopscloud.cloudera.com
 
 - When these do not match, the probe sends a `ping` to a queue that either does not exist or has no consumer, resulting in a timeout after 60 seconds.
   
-**Root Cause**
+**Solution**
 - For this specific deployment, removing `--use-fqdn` is a more direct and reliable approach.
 
 ```bash
