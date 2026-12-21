@@ -16,12 +16,12 @@ grand_parent: Anywhere Cloud
 
 ## 1. Kubernetes-Managed OpenStack with VM-Based Kubernetes Clusters
 
-- This document provides guidance on deploying the AWC 2.0 on Platform9 virtual machines. The key distinguishing feature of this deployment is its layered cloud architecture, which combines **Kubernetes-managed OpenStack with VM-based Kubernetes clusters**.
+- This document provides guidance on deploying the Cloudera Anywhere Cloud 2.0 on Platform9 virtual machines. The key distinguishing feature of this deployment is its layered cloud architecture, which combines **Kubernetes-managed OpenStack with VM-based Kubernetes clusters**.
 - The architecture uses four types of Kubernetes clusters to separate infrastructure services, cloud management, platform management, and data service workloads.
-  - CCC infrastructure cluster: Runs on the CCC nodes and hosts OpenStack, Ceph, and supporting infrastructure services. OpenStack manages compute, networking, and storage resources; Nova uses QEMU and libvirt on the compute hosts to run virtual machines.
-  - CCF cloud services cluster: Runs on OpenStack VMs and hosts Cloudera Cloud Factory (CCF) and its supporting services. CCF provides a management interface for cloud resources and projects.
-  - AWC console cluster: Also runs on OpenStack VMs and hosts the Anywhere Cloud Console, the Marketplace, and supporting platform services. It provides a centralized management interface for discovering, deploying, and managing Cloudera Data Services through the Marketplace.
-  - DS workload cluster: Also runs on OpenStack VMs and hosts Cloudera Data Services (DS), including data engineering, data warehousing, and AI/ML workloads etc. It provides a dedicated Kubernetes environment for workload execution, resource isolation, and independent scaling, separating application workloads from cloud management and underlying infrastructure services.
+  - **CCC infrastructure cluster**: Runs on the Cloudera Cloud Core (CCC) nodes and hosts OpenStack, Ceph, and supporting infrastructure services. OpenStack manages compute, networking, and storage resources; Nova uses QEMU and libvirt on the compute hosts to run virtual machines.
+  - **CCF cloud services cluster**: Runs on OpenStack VMs and hosts Cloudera Cloud Factory (CCF) and its supporting services. CCF provides a management interface for cloud resources and projects.
+  - **AWC console cluster**: Also runs on OpenStack VMs and hosts the Anywhere Cloud Console, the Marketplace, and supporting platform services. It provides a centralized management interface for discovering, deploying, and managing Cloudera Data Services through the Marketplace.
+  - **DS workload cluster**: Also runs on OpenStack VMs and hosts Cloudera Data Services (DS), including data engineering, data warehousing, and AI/ML workloads etc. It provides a dedicated Kubernetes environment for workload execution, resource isolation, and independent scaling, separating application workloads from cloud management and underlying infrastructure services.
 - The clusters share the underlying CCC infrastructure but have distinct roles and lifecycle boundaries. OpenStack connects the VM-based clusters through separate tenant networks and provides external connectivity through Neutron routers and the provider network.
 - This design combines Kubernetes-based management of the infrastructure layer with VM isolation for the upper-layer Kubernetes clusters. The VMs are created by OpenStack and run as QEMU processes on compute hosts; they are not necessarily Kubernetes Pods.
 
