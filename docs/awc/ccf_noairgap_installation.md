@@ -28,13 +28,25 @@ grand_parent: Anywhere Cloud
 |Cloudera Cloud Factory|ccf installer|container.repository.cloudera.com/awc/cloudera/ccf-install:2.0.0-b.25|
 |Cloudera Cloud Factory|ccf flux manifest|container.repository.cloudera.com/awc/cloudera/taikun/ccf:2.0.0-b.369|
 
-- Create the [wildcard records](https://fxu1024.github.io/docs/awc/ccf_installation/#6-manually-create-ccc-dns-entries) to covers all service hostnames.
+- [CA requirements:](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#28-prerequisites---certificate-authority-and-the-endpoint-certificates) Create certificate authority and the endpoint certificates.
 
-- [Self-signed wildcard certificates](https://fxu1024.github.io/docs/awc/ccf_installation/#5-apply-customer-tls-secrets):
+```
+/opt/private-ca/
+├── ca.crt       # Root CA Certificate
+└── ca.key       # Root CA private key
+```
 
-|File|Path on CCC Node 1|
-|CCF certificate|/opt/ccc-installation/tls/ccf/ccf.ecscloud.iopscloud.cloudera.com.key|
-|CCF private key|/opt/ccc-installation/tls/ccf/ccf.ecscloud.iopscloud.cloudera.com.pem|
+- [DNS requirements:](https://fxu1024.github.io/docs/awc/ccf_noairgap_installation/#31-manually-create-ccf-dns-entries) Create the CCF wildcard DNS records.
+
+- [Add the Ubuntu base image](https://fxu1024.github.io/docs/awc/ccf_noairgap_installation/#12-prerequisites---add-the-ubuntu-base-image).
+
+- [Create the network `external-net` and subnet `external-subnet`](https://fxu1024.github.io/docs/awc/ccf_noairgap_installation/#13-prerequisites---create-the-network-external-net-and-subnet-external-subnet).
+
+- [Remove the property hw:mem_page_size](https://fxu1024.github.io/docs/awc/ccf_noairgap_installation/#13-prerequisites---remove-the-property-hwmem_page_size-for-all-flavors).
+
+- [Create the INFRA_CLOUD_CREDENTIALS_FILE openstack.rc](https://fxu1024.github.io/docs/awc/ccf_noairgap_installation/#14-prerequisites---create-the-infra_cloud_credentials_file-openstackrc).
+
+- [Create the bootstrap file bootstrap.env](https://fxu1024.github.io/docs/awc/ccf_noairgap_installation/#15-prerequisites---create-the-bootstrap-file-bootstrapenv).
 
 
 ### 1.2 Prerequisites - Add the Ubuntu base image
@@ -203,7 +215,6 @@ chmod 0644 openstack.rc
 ```bash
 mkdir -p /opt/ccc-installation/ccf/ccf-lcm
 cd /opt/ccc-installation/ccf/ccf-lcm
-cp /opt/ccc-installation/admin-openrc.sh ./openstack.rc
 
 PAYWALL_CREDS=/opt/ccc-installation/creds/paywall.txt
 CONTAINER_REGISTRY_USERNAME="$(sed -n '1p' "${PAYWALL_CREDS}")"
@@ -793,7 +804,7 @@ kubectl -n monitoring get helmrelease loki mimir tempo -w
 
 ## 3. Post-installation tasks
 
-### 3.1 Manually create CCC DNS entries
+### 3.1 Manually create CCF DNS entries
 
 - Get the Traefik load balancer IP:
   
@@ -801,10 +812,9 @@ kubectl -n monitoring get helmrelease loki mimir tempo -w
 export KUBECONFIG=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
 TRAEFIK_LB_IP="$(kubectl get svc -n traefik traefik -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
 echo "${TRAEFIK_LB_IP}"
-```
 
-```text
-10.129.82.58
+# Expected result:
+# 10.129.82.58
 ```
 
 - Log in to the FreeIPA Server and add A records using the `ipa` command.
@@ -818,14 +828,16 @@ ipa dnszone-add ccf.ecscloud.iopscloud.cloudera.com
 ipa dnsrecord-add ccf.ecscloud.iopscloud.cloudera.com. '*' --a-rec=10.129.82.58
 ```
 - Validate:
+
 ```bash
 dig +short app.ccf.ecscloud.iopscloud.cloudera.com A
-```
-```text
-10.129.82.58
+
+# Expected result:
+# 10.129.82.58
 ```
 
 - List the Ingress resources and their addresses.
+
 ```bash
 kubectl get ingress -A
 ```
@@ -1134,7 +1146,7 @@ username: tekton
 ![](../../assets/images/awc/ccf005.png)
 
 
-## Troubleshooting Reference
+## 4. Troubleshooting Reference
 
 ### issue 1. Vault itself is in a "sealed" state
 
