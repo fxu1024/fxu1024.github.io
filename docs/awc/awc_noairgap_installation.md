@@ -16,7 +16,7 @@ grand_parent: Anywhere Cloud
 
 ## 1. Prerequisites
 
-- Continue from the completed [CCF installation](https://fxu1024.github.io/docs/awc/ccf_installation/).
+- Continue from the completed [CCF installation](https://fxu1024.github.io/docs/awc/ccf_noairgap_installation/).
 
 - Get the paywall registry credential for accessing the following images. Save as /opt/ccc-installation/creds/paywall.txt.
 
@@ -26,7 +26,66 @@ grand_parent: Anywhere Cloud
 
 - Create the [wildcard records](https://fxu1024.github.io/docs/awc/awc_installation/#14-create-awc-dns-records-manually) to covers all service hostnames.
 
-## 2. Create the access profile
+## 2. Prepare Cloudera Cloud Factory for Anywhere Cloud
+
+- Before installing the Anywhere Cloud Console, you need to perform the following configurations in the CCF UI.
+1. Sign in to Cloudera Cloud Factory as a domain administrator.
+2. Add a cloud credential for each cloud provider that Anywhere Cloud uses, such as Amazon Web Services, Microsoft Azure, Google Cloud Platform, or Cloudera Cloud Core.
+3. Add a DNS credential for an external DNS provider.
+4. Add registry credentials so Cloudera Cloud Factory can log in to a container registry that requires authentication, such as a private Docker registry. For a private-CA or air-gapped registry, you must also supply the registry certificate authority (CA) to Anywhere Cloud.
+5. Create a certificate and trust profile by using your organization's certificate authority, or Let's Encrypt if your environment has internet access. Before you choose a profile, confirm that your DNS provider, issuer, and engine combination is supported.
+6. Create a robot user and generate its API access key and secret key. Robot user credentials expire automatically after six months by default, so unused credentials stop working on their own.
+7. Create a project for the Anywhere Cloud Console.
+8. Bind the certificate and trust profile and the DNS credential that you created earlier to the project, enable the project, and record the project ID.
+9. Create a Kubernetes cluster in the project. Ensure that it runs Kubernetes version 1.36.2 or higher, and size it according to the sizing requirements. Cloudera Cloud Factory applies a default Kubernetes profile when it installs the cluster. Create a custom Kubernetes profile only if you need non-default cluster options.
+10. Locate your Cloudera Cloud Factory domain name under Domain Management or your Profile, and copy it.
+11. Configure cluster access on your local machine by using kubectl.
+
+### 2.1 Add a Cloudera Cloud Core cloud credential in CCF
+
+- Prepare for registering `CLOUD CREDENTIALS`.
+  
+  ```bash
+  source /opt/ccc-installation/ccf/ccf-lcm/openstack.rc
+  printf 'Auth URL: %s\n' "${OS_AUTH_URL}"
+  printf 'Application Credential ID: %s\n' "${OS_APPLICATION_CREDENTIAL_ID}"
+  printf 'Application Credential Secret: %s\n' "${OS_APPLICATION_CREDENTIAL_SECRET}"
+  ```
+
+  ```text
+  https://app.ccf.ecscloud.iopscloud.cloudera.com/cloud-credentials/cloudcore
+  ```
+
+- Open cloud-credentials page:
+  - Cloud Name: `feng-ccc`
+  - Organization: `feng`
+  - Login Type: **Use application credentials**
+  - Application Credential ID: `OS_APPLICATION_CREDENTIAL_ID` from the command above
+  - Application Credential Secret: `OS_APPLICATION_CREDENTIAL_SECRET` from the command above
+  - Url: `OS_AUTH_URL` from the command above
+  - Continent: `us-no (North America)`
+  - Project: `cloudera`
+  - Region: `RegionOne`
+  - Public Network: `external-net`
+  - Load Balancer Provider: `Amphora`
+  - Shared Filesystem: `cephfsnativetype`
+  - Availability Zone: enable Zone: `nova`
+  - Volume Type: leave disabled unless a specific Cinder volume type is required
+  - Import Network: leave disabled unless a specific Import Network is required
+  - Kubernetes Image: leave disabled unless a specific Kubernetes Image is required
+
+- Leave **ADMIN CLOUD CREDENTIALS** unchecked, then click **ADD CLOUD CREDENTIALS**.
+
+![](../../assets/images/awc/ccf016.png)
+
+![](../../assets/images/awc/ccf017.png)
+
+![](../../assets/images/awc/ccf018.png)
+
+- If you are unable to modify the Project, Region, or Public Network when adding cloud credentials via the CCF UI, please see [issue 3](https://fxu1024.github.io/docs/awc/ccf_installation/#issue-3-failed-to-verify-certificate-x509-certificate-signed-by-unknown-authority).
+
+
+### 2.2 Create the access profile
 
 - After logging in CCF UI, open the `Access Profiles` page:
 
@@ -60,11 +119,12 @@ grand_parent: Anywhere Cloud
 - Also update the **`default`** access profile with the same DNS addresses (keep
 Name as `default`).
 
-![](../../assets/images/awc/awc001.png)
+![](../../assets/images/awc/awc014.png)
 
 ## 4. Create the AWC project in CCF
 
 - Project creation workflow
+  - 
   - Create a cloud credential for the provider. This unlocks the list of flavors that the provider offers.
   - Create the project and choose the credential.
   - Bind the flavors that the project is allowed to use.
@@ -91,7 +151,7 @@ Name as `default`).
 | Kubernetes Profile | `default`             |
 | Flavors            | `c04m08` and `c16m32` |
 
-![](../../assets/images/awc/awc003.png)
+![](../../assets/images/awc/awc015.png)
 
 ## 5. Deploy project servers
 

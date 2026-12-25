@@ -1008,18 +1008,7 @@ kubectl get ingress -A
 # tekton-pipelines   tekton-dashboard                traefik   tekton.ccf.ecscloud.iopscloud.cloudera.com      10.129.82.58   80, 443   11d
 ```
 
-### 3.4 Log in to the Cloudera Cloud Factory web interface
-
-- Artifact Hub: [https://hub.ccf.ecscloud.iopscloud.cloudera.com/](https://hub.ccf.ecscloud.iopscloud.cloudera.com/)
-
-![](../../assets/images/awc/ccf001.png)
-
-- CCF application: [https://app.ccf.ecscloud.iopscloud.cloudera.com/login](https://app.ccf.ecscloud.iopscloud.cloudera.com/login)
-
-![](../../assets/images/awc/ccf002.png)
-
-
-### 3.5 Extract CCF application credentials
+### 3.4 Extract CCF application credentials
 
 - Obtain initial credentials:
 
@@ -1044,26 +1033,46 @@ kubectl get helmrelease taikun-api -n taikun -o jsonpath='{.spec.values.conf.api
 /tmp/install-kubernetes-20261213-102055.log:[bootstrap] Grafana admin credentials — user: admin  password: rKN0yFtHbyRr0WX8
 ```
 
-- When logging in at the CCF application URL:
+### 3.5 Log in to the Cloudera Cloud Factory web interface
+
+- When logging in at the CCF application URL: [https://app.ccf.ecscloud.iopscloud.cloudera.com/login](https://app.ccf.ecscloud.iopscloud.cloudera.com/login)
 1. Enter the `OrganizationName` value in the **Domain Name** field.
 2. Click **Use email and password**. Do not use **Sign in with SSO**; SSO is not configured for the initial bootstrap login.
 3. Enter the `Email` and `Password` values from the bootstrap credentials.
 
+![](../../assets/images/awc/ccf007.png)
+
+![](../../assets/images/awc/ccf008.png)
+
+- Grafana UI: [https://grafana.ccf.ecscloud.iopscloud.cloudera.com/](https://grafana.ccf.ecscloud.iopscloud.cloudera.com/)
+
+![](../../assets/images/awc/ccf006.png)
+
+![](../../assets/images/awc/ccf014.png)
+
+- Artifact Hub: [https://hub.ccf.ecscloud.iopscloud.cloudera.com/](https://hub.ccf.ecscloud.iopscloud.cloudera.com/)
+
+![](../../assets/images/awc/ccf001.png)
+
 ### 3.6 Rename the domain/organization/user/e-mail/password
 
-- After logging in, open the organization details page:
+- After logging in, open domain details and set domain name to **`feng`**.
 
-```text
-https://app.ccf.ecscloud.iopscloud.cloudera.com/domain-management/domain/1/organizations/1
-```
+![](../../assets/images/awc/ccf009.png)
+
+![](../../assets/images/awc/ccf010.png)
 
 - Open organization details. Click **Update** and update the organization name to: **`feng`**.
 
-- Open domain details and set name to **`feng`**.
+![](../../assets/images/awc/ccf011.png)
 
-```text
-https://app.ccf.ecscloud.iopscloud.cloudera.com/domain-management/domain/1
-```
+- Open the user details page. Click **Update** and update the user name to: **`feng`**.
+
+![](../../assets/images/awc/ccf012.png)
+
+- Click the user icon in the top-right corner to update email address and password.
+
+![](../../assets/images/awc/ccf013.png)
 
 - Log out and log back in. Use domain **`feng`** and the bootstrap email/password from the beginning.
 
@@ -1085,10 +1094,10 @@ openssl s_client \
 
 - Activate the registry.
 
-![](../../assets/images/awc/ccf003.png)
+![](../../assets/images/awc/ccf015.png)
 
 
-### 3.8 Add OpenStack cloud credentials in CCF
+### 3.8 Add a Cloudera Cloud Core cloud credential in CCF
 
 - Prepare for registering `CLOUD CREDENTIALS`.
   
@@ -1100,7 +1109,7 @@ openssl s_client \
   ```
 
   ```text
-  https://app.ccf.ecscloud.iopscloud.cloudera.com/cloud-credentials/openstack
+  https://app.ccf.ecscloud.iopscloud.cloudera.com/cloud-credentials/cloudcore
   ```
 
 - Open cloud-credentials page:
@@ -1123,7 +1132,11 @@ openssl s_client \
 
 - Leave **ADMIN CLOUD CREDENTIALS** unchecked, then click **ADD CLOUD CREDENTIALS**.
 
-![](../../assets/images/awc/ccf004.png)
+![](../../assets/images/awc/ccf016.png)
+
+![](../../assets/images/awc/ccf017.png)
+
+![](../../assets/images/awc/ccf018.png)
 
 - If you are unable to modify the Project, Region, or Public Network when adding cloud credentials via the CCF UI, please see [issue 3](https://fxu1024.github.io/docs/awc/ccf_installation/#issue-3-failed-to-verify-certificate-x509-certificate-signed-by-unknown-authority).
 
@@ -1140,7 +1153,7 @@ openssl s_client \
 
 - log in [https://tekton.ccf.ecscloud.iopscloud.cloudera.com](https://tekton.ccf.ecscloud.iopscloud.cloudera.com).
 
-![](../../assets/images/awc/ccf005.png)
+![](../../assets/images/awc/ccf019.png)
 
 
 ## 4. Troubleshooting Reference
