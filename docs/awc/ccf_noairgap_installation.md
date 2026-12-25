@@ -996,7 +996,6 @@ kubectl get ingress -A
 # tekton-pipelines   tekton-dashboard                traefik   tekton.ccf.ecscloud.iopscloud.cloudera.com      10.129.82.58   80, 443   11d
 ```
 
-
 ### 3.4 Log in to the Cloudera Cloud Factory web interface
 
 - Artifact Hub: [https://hub.ccf.ecscloud.iopscloud.cloudera.com/](https://hub.ccf.ecscloud.iopscloud.cloudera.com/)
@@ -1008,56 +1007,61 @@ kubectl get ingress -A
 ![](../../assets/images/awc/ccf002.png)
 
 
-## 8. Extract CCF application credentials
+### 3.5 Extract CCF application credentials
 
 - Obtain initial credentials:
 
-  ```bash
-  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
-  kubectl get helmrelease taikun-api -n taikun -o jsonpath='{.spec.values.conf.api.BootstrapConfig}' | jq .
-  ```
-  
-  ```text
-{
-  "Email": "changeme@taikun.poc",
-  "Enabled": true,
-  "LicenseFilePath": "/app/license/license.txt",
-  "OrganizationFullName": "changeme",
-  "OrganizationName": "changeme",
-  "User": "changeme"
-}  ```
+```bash
+export KUBECONFIG=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
+kubectl get helmrelease taikun-api -n taikun -o jsonpath='{.spec.values.conf.api.BootstrapConfig}' | jq .
+# Expected result:
+# {
+#   "Email": "changeme@taikun.poc",
+#   "Enabled": true,
+#   "LicenseFilePath": "/app/license/license.txt",
+#   "OrganizationFullName": "changeme",
+#   "OrganizationName": "changeme",
+#   "User": "changeme"
+# } 
+```
 
+- The passwords will only appear in the bootstrap logs.
+
+```console
 /tmp/install-kubernetes-20261213-102055.log:[bootstrap] CCF bootstrap admin password: y6lHHAQ^8J-9+*xq
 /tmp/install-kubernetes-20261213-102055.log:[bootstrap] Grafana admin credentials — user: admin  password: rKN0yFtHbyRr0WX8
+```
 
 - When logging in at the CCF application URL:
 1. Enter the `OrganizationName` value in the **Domain Name** field.
 2. Click **Use email and password**. Do not use **Sign in with SSO**; SSO is not configured for the initial bootstrap login.
 3. Enter the `Email` and `Password` values from the bootstrap credentials.
 
-## 9. Rename the domain/organization/user/e-mail/password
+### 3.6 Rename the domain/organization/user/e-mail/password
 
 - After logging in, open the organization details page:
 
-  ```text
-  https://app.ccf.ecscloud.iopscloud.cloudera.com/domain-management/domain/1/organizations/1
-  ```
+```text
+https://app.ccf.ecscloud.iopscloud.cloudera.com/domain-management/domain/1/organizations/1
+```
+
 - Open organization details. Click **Update** and update the organization name to: **`feng`**.
 
 - Open domain details and set name to **`feng`**.
 
-  ```text
-  https://app.ccf.ecscloud.iopscloud.cloudera.com/domain-management/domain/1
-  ```
+```text
+https://app.ccf.ecscloud.iopscloud.cloudera.com/domain-management/domain/1
+```
 
 - Log out and log back in. Use domain **`feng`** and the bootstrap email/password from the beginning.
 
-## 10. Configure the global registry
+### 3.7 Configure the global container registry
 
 - Add Cloudera registry `container.repository.cloudera.com/awc` with credentials from `/opt/ccc-installation/creds/paywall.txt` (same username/password as in `bootstrap.env`). 
 
-下载服务器返回的证书
+- Download the certificate returned by the server
 
+```bash
 openssl s_client \
   -connect container.repository.cloudera.com:443 \
   -servername container.repository.cloudera.com \
@@ -1065,14 +1069,14 @@ openssl s_client \
   | awk '/-----BEGIN CERTIFICATE-----/{n++} n>=2{print}' \
   | sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p' \
   > cloudera-ca.pem
-
+```
 
 - Activate the registry.
 
 ![](../../assets/images/awc/ccf003.png)
 
 
-## 11. Add OpenStack cloud credentials in CCF
+### 3.8 Add OpenStack cloud credentials in CCF
 
 - Prepare for registering `CLOUD CREDENTIALS`.
   
@@ -1112,7 +1116,7 @@ openssl s_client \
 - If you are unable to modify the Project, Region, or Public Network when adding cloud credentials via the CCF UI, please see [issue 3](https://fxu1024.github.io/docs/awc/ccf_installation/#issue-3-failed-to-verify-certificate-x509-certificate-signed-by-unknown-authority).
 
 
-## 12. Access the Tekton dashboard
+### 3.9 Access the Tekton dashboard
 
 - Extract credential from secret `tekton-dashboard-basic-auth-cred`.
 
