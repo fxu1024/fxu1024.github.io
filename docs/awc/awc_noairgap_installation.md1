@@ -160,25 +160,25 @@ root@ip-10-129-29-27:~# ip netns exec qrouter-63aaeb59-6b7f-43a6-a3cb-4a7ee87ff6
     link/ether fa:16:3e:d5:4a:eb brd ff:ff:ff:ff:ff:ff link-netnsid 0
 
 
-
-openstack port show d973562b-8107-49b1-a09e-20f7bc059c53 -f yaml -c port_security_enabled -c allowed_address_pairs 
-
 while read -r name instance; do
   openstack port set $instance \
-    --allowed-address ip-address=10.129.81.64,mac-address=fa:16:3e:d5:4a:eb \
-    --allowed-address ip-address=10.129.83.173,mac-address=fa:16:3e:d5:4a:eb
+    --allowed-address ip-address=10.129.80.0/22,mac-address=fa:16:3e:d5:4a:eb
 done <<'EOF'
 feng-ccc1 61bdd732-03a9-47a5-87ad-7235ab900436
+feng-ccc2 d973562b-8107-49b1-a09e-20f7bc059c53
 feng-ccc3 49dc0fd5-a826-4b35-95f2-13b984ed2575
 feng-ccc4 4591a558-aade-4c02-a10e-fc2314475ee4
+feng-ccc5 6b15cad4-09ab-488d-a964-37b2c795df22
 EOF
 
 while read -r name instance; do
   openstack port show $instance -f yaml -c port_security_enabled -c allowed_address_pairs
 done <<'EOF'
 feng-ccc1 61bdd732-03a9-47a5-87ad-7235ab900436
+feng-ccc2 d973562b-8107-49b1-a09e-20f7bc059c53
 feng-ccc3 49dc0fd5-a826-4b35-95f2-13b984ed2575
 feng-ccc4 4591a558-aade-4c02-a10e-fc2314475ee4
+feng-ccc5 6b15cad4-09ab-488d-a964-37b2c795df22
 EOF
 
 10.129.82.58  Floating IP for Kubernetes external service traefik/traefik from cluster ccf-cluster  
@@ -490,25 +490,46 @@ kubectl -n awc-core get helmrelease awc-console -o json |
     --type merge --patch-file /dev/stdin
 ```
 
-检查 HelmRelease 和 Pod：
+
+
+可以通过添加 Flux 的 `requestedAt` 注解请求重新协调：
+
+```bash
+kubectl -n awc-core annotate helmrelease awc-console \
+  --overwrite \
+  "reconcile.fluxcd.io/requestedAt=$(date +%s)"
+```
+
+然后观察状态和详细事件：
 
 ```bash
 kubectl -n awc-core get helmrelease awc-console -w
 ```
 
-另开终端查看：
+另开一个终端查看：
 
 ```bash
-kubectl -n awc-core get pods \
-  -l app.kubernetes.io/name=awc-console
+kubectl -n awc-core describe helmrelease awc-console
 
-kubectl -n awc-core logs \
-  -l app.kubernetes.io/name=awc-console \
-  --since=10m --tail=50 --max-log-requests=10
+kubectl -n awc-core get pods -o wide
+
+kubectl -n awc-core get events \
+  --sort-by=.lastTimestamp | tail -40
 ```
 
-此前验证时，两个 Console Pod 均为 `1/1 Running`，日志显示已成功获取 CCF 项目信息。**这两处仍是集群内修改**：NodeLocal DNS ConfigMap 和 HelmRelease 后续可能被上层安装或协调流程覆盖，需要纳入持久配置源。
+**当前状态是 `Running 'install' action`**：注解会请求后续协调，但不会强制中断正在执行的 Helm 安装。如果过一会儿仍保持这个状态，应重点查看 `describe` 中的事件、Pod 状态和 helm-controller 日志：
 
+```bash
+kubectl -n flux-system logs deployment/helm-controller \
+  --since=20m --all-containers \
+  | grep -i -C 3 'awc-console'
+```
+
+如果 AWC 集群没有 `flux-system/helm-controller`，先用下面的命令找出它所在命名空间：
+
+```bash
+kubectl get pods -A | grep helm-controller
+```
 
 
 kubectl get hr -n awc-core
@@ -562,7 +583,7 @@ ztunnel                     31m   True    Helm install succeeded for release ist
   ```
 
   ```text
-  10.129.80.196
+  10.129.80.135
   ```
 
 - Log in to the FreeIPA Server and add A records using the `ipa` command.
@@ -573,10 +594,10 @@ ztunnel                     31m   True    Helm install succeeded for release ist
   
   ```bash  
   ipa dnszone-add awc.ecscloud.iopscloud.cloudera.com.
-  ipa dnsrecord-add awc.ecscloud.iopscloud.cloudera.com. '*' --a-rec=10.129.80.196
+  ipa dnsrecord-add awc.ecscloud.iopscloud.cloudera.com. '*' --a-rec=10.129.80.135
   ipa dnszone-add app.awc.ecscloud.iopscloud.cloudera.com.
-  ipa dnsrecord-add app.awc.ecscloud.iopscloud.cloudera.com. '*' --a-rec=10.129.80.196
-  ipa dnszone-add feng-cai.ecscloud.iopscloud.cloudera.com.
+  ipa dnsrecord-add app.awc.ecscloud.iopscloud.cloudera.com. '*' --a-rec=10.129.80.135
+  ipa dnszone-add ecscloud.iopscloud.cloudera.com.
   ```
 
 - Validate:
@@ -586,7 +607,7 @@ ztunnel                     31m   True    Helm install succeeded for release ist
   ```
 
   ```text
-  10.129.80.196
+  10.129.80.135
   ```
 
 
@@ -604,6 +625,12 @@ ha-eba722bc-e3@if525 UP             169.254.192.202/18 169.254.0.68/24
 qg-f32d6634-fd@if526 UP             10.129.81.64/22 10.129.83.173/32 10.129.82.166/32 10.129.80.196/32 fe80::f816:3eff:fed5:4aeb/64 
 qr-98e911ef-55@if527 UP             192.168.101.1/24 fe80::f816:3eff:fe01:13b8/64
 
+root@ip-10-129-29-27:~# ip netns exec qrouter-63aaeb59-6b7f-43a6-a3cb-4a7ee87ff6f4 ip -br address
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+ha-eba722bc-e3@if525 UP             169.254.192.202/18 169.254.0.68/24 
+qg-f32d6634-fd@if526 UP             10.129.81.64/22 10.129.83.173/32 10.129.82.154/32 10.129.80.135/32 fe80::f816:3eff:fed5:4aeb/64 
+qr-98e911ef-55@if527 UP             192.168.101.1/24 fe80::f816:3eff:fe01:13b8/64 
+
 
 我查询了 OpenStack 和 AWC 集群：这两个新增地址都是 Octavia 负载均衡器的 Floating IP，由 AWC 的 Kubernetes LoadBalancer Service 使用。
 Floating IP 内网 VIP  对应 Service  用途
@@ -611,16 +638,36 @@ Floating IP 内网 VIP  对应 Service  用途
 10.129.80.196 192.168.101.168 istio-ingress/default-awc-istio AWC 的 Istio 入口网关；Service 暴露 443、`8443`、`10636`、`15021`
 
 
-
-
 root@ip-10-129-29-27:~# ip netns exec qrouter-63aaeb59-6b7f-43a6-a3cb-4a7ee87ff6f4 ip link show qg-f32d6634-fd
 3: qg-f32d6634-fd@if526: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9000 qdisc noqueue state UP mode DEFAULT group default qlen 1000
     link/ether fa:16:3e:d5:4a:eb brd ff:ff:ff:ff:ff:ff link-netnsid 0
 
+
+export OS_AUTH_URL=https://cloudera-iopscloud.platform9.net/keystone/v3
+export OS_IDENTITY_API_VERSION=3
+export OS_REGION_NAME="iopscloud"
+export OS_PROJECT_NAME="se"
+export OS_PROJECT_DOMAIN_ID=default
+export OS_USER_DOMAIN_ID=default
+export OS_USERNAME=feng.xu@cloudera.com
+export OS_PASSWORD='A11r!ght'
+export OS_USER_DOMAIN_NAME="default"
+export OS_PROJECT_DOMAIN_NAME="default"
+
 while read -r name instance; do
-  openstack port set $instance \
+  openstack port unset $instance \
     --allowed-address ip-address=10.129.82.166,mac-address=fa:16:3e:d5:4a:eb \
     --allowed-address ip-address=10.129.80.196,mac-address=fa:16:3e:d5:4a:eb
+done <<'EOF'
+feng-ccc1 61bdd732-03a9-47a5-87ad-7235ab900436
+feng-ccc3 49dc0fd5-a826-4b35-95f2-13b984ed2575
+feng-ccc4 4591a558-aade-4c02-a10e-fc2314475ee4
+EOF
+
+while read -r name instance; do
+  openstack port set $instance \
+    --allowed-address ip-address=10.129.82.154,mac-address=fa:16:3e:d5:4a:eb \
+    --allowed-address ip-address=10.129.80.135,mac-address=fa:16:3e:d5:4a:eb
 done <<'EOF'
 feng-ccc1 61bdd732-03a9-47a5-87ad-7235ab900436
 feng-ccc3 49dc0fd5-a826-4b35-95f2-13b984ed2575
@@ -650,7 +697,6 @@ EOF
 |LDAP User Search Base|cn=users,cn=accounts,dc=tiger,dc=com|
 |LDAP User Search Filter|(uid={0})|
 |LDAP Group Search Base|cn=groups,cn=accounts,dc=tiger,dc=com|
-|LDAP Group Search Filter|(member={0})|
 
 ![](../../assets/images/awc/awc013.png)
 

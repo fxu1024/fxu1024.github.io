@@ -1021,13 +1021,15 @@ EOF
 |12|ccc_validation  |Runs the verification tests across compute, volumes and networking  |3 minutes|
 |13|ccf_resources |Creates the project, flavors, images, application credentials and object store bucket |2 minutes|
 
-- Use tmux. During stage **`flux`**, run [Pre-create OpenStack TLS secrets](https://fxu1024.github.io/docs/awc/ccc_installation/#15-pre-create-openstack-tls-secrets-during-the-flux-stage)
-in a second terminal.
+- Use tmux.
+
+```bash
+tmux new-session -A -s ccc-install
+```
 
 - Start unattended install
 
 ```bash
-tmux new-session -A -s ccc-install
 cd /opt/ccc-installation
 
 PAYWALL_CREDS=/opt/ccc-installation/creds/paywall.txt
@@ -1069,14 +1071,15 @@ podman run --rm --name ccc-lcm --network host \
   --config config/inventory.yaml \
   --config config/site.yaml \
   --profile-mode merge \
-  --from-stage ccc_validation \
+  --from-stage reconcile_openstack \
   --unattended
 ```
 
-- Tail the log in another terminal:
+- Troubleshoot the installation log in another terminal:
   
 ```bash
 sudo podman logs -f ccc-lcm
+
 sudo tail -f /opt/ccc-installation/logs/installer-runtime-log-*.log
 ```
 

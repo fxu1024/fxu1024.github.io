@@ -16,7 +16,7 @@ grand_parent: Anywhere Cloud
 
 ## 1. Prerequisites
 
-### 2.1 Pre-installation Checklist
+### 1.1 Pre-installation Checklist
 
 - Continue from the completed [CCC installation](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#deploying-cloudera-cloud-core-on-platform9-in-non-air-gapped-environments).
 
@@ -37,11 +37,11 @@ grand_parent: Anywhere Cloud
 |CCF private key|/opt/ccc-installation/tls/ccf/ccf.ecscloud.iopscloud.cloudera.com.pem|
 
 
-## 1.  
+### 1.2 Prerequisites - Add the Ubuntu base image
 
-### 1.1 创建镜像导入配置
+- Run on `feng-ccc1` as **`ubuntu`**. 
 
-在安装节点执行：
+- Create the new yaml file for stage `ccf_resources`
 
 ```bash
 sudo tee /opt/ccc-installation/config/ccf-ubuntu-image.yaml >/dev/null <<'EOF'
@@ -60,10 +60,7 @@ ccf_images:
 EOF
 ```
 
-
-### 1.2 单独运行 `ccf_resources`
-
-使用之前运行成功的配置和 CA 信任方式：
+- Rerun stage `ccf_resources` using the yaml file
 
 ```bash
 PAYWALL_CREDS=/opt/ccc-installation/creds/paywall.txt
@@ -97,41 +94,32 @@ podman run --rm --name ccc-lcm --network host \
   --unattended
 ```
 
-可以在另一个终端查看日志：
+- You can view the logs in another terminal:
 
 ```bash
 tail -f /opt/ccc-installation/logs/ccf-ubuntu-image-import.log
 ```
 
-### 1.3 验证 Glance 镜像
+- Verify the glance image `ccf-ubuntu-26.04`
 
 ```bash
 /opt/ccc-installation/openstack-cli-admin image list --name ccf-ubuntu-26.04
 ```
 
-取得镜像 ID 后：
 
-```bash
-/opt/ccc-installation/openstack-cli-admin image show d69e8b8a-06bf-4e82-a0bc-c239d261fd90
-```
-
-确认至少满足：
-
-- `status` 为 `active`；
-- `disk_format` 为 `qcow2`；
-- 可见性和 `ccf`、`ubuntu26.04` 标签符合预期。
-
-
-## 2.  
+### 1.3 Prerequisites - Create the network `external-net` and subnet `external-subnet`
 
 - Check whether external-net and external-subnet exist:
 
+```bash
 /opt/ccc-installation/openstack-cli-admin network list --external
 /opt/ccc-installation/openstack-cli-admin network show external-net -f yaml
 /opt/ccc-installation/openstack-cli-admin subnet list --network external-net
+```
 
 - If it does not exist, you need to create it manually.
 
+```bash
 /opt/ccc-installation/openstack-cli-admin network create external-net \
   --external --share \
   --provider-network-type flat \
@@ -143,10 +131,14 @@ tail -f /opt/ccc-installation/logs/ccf-ubuntu-image-import.log
   --gateway 10.129.80.1 \
   --allocation-pool start=10.129.80.10,end=10.129.83.250 \
   --no-dhcp
+```
 
 
-- Remove property hw:mem_page_size for all flavors.
+### 1.3 Prerequisites - Remove the property `hw:mem_page_size` for all flavors
 
+- Remove the property hw:mem_page_size for all flavors.
+
+```bash
 OS=/opt/ccc-installation/openstack-cli-admin
 
 "$OS" flavor list --all -f value -c ID |
@@ -162,22 +154,12 @@ while read -r id; do
       echo "Failed to update flavor: $id" >&2
   fi
 done
+```
 
-
-## 2. Load CCF database backup credentials
-
-- Use access key, secret key, and bucket in `bootstrap.env`. CCF needs public
-hostname `rgw.ccc.ecscloud.iopscloud.cloudera.com` (not the internal RadosGW
-URL). Region: **`default`**.
-
-  ```bash
-  ls -l /opt/ccc-installation/credentials/ccf-s3-credentials.yaml
-  head -n 6 /opt/ccc-installation/credentials/ccf-s3-credentials.yaml
-  ```
-
-## 3. Create `openstack.rc`
+### 1.4 Prerequisites - Create the INFRA_CLOUD_CREDENTIALS_FILE `openstack.rc`
 
 - Cloud credentials must never be stored in bootstrap.env. Put the provider's standard credential variables in a separate file in the configuration directory and point INFRA_CLOUD_CREDENTIALS_FILE at it. 
+- Note: There are currently two projects in CCC — **"admin"** and **"cloudera"**. All subsequent operations will be based on the project "cloudera", so please ensure the INFRA_CLOUD_CREDENTIALS_FILE `openstack.rc` is available.
 
 ```bash
 mkdir -p /opt/ccc-installation/ccf/ccf-lcm
@@ -211,32 +193,12 @@ export OS_CACERT=/etc/ssl/certs/ca-certificates.crt
 EOF
 
 chmod 0644 openstack.rc
-
-cat >/opt/ccc-installation/ccf/openstack-cli-feng-ccf <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-exec /opt/ccc-installation/openstack-cli-with-rc /opt/ccc-installation/ccf/ccf-lcm/openstack.rc "$@"
-EOF
-
-chmod 0755 /opt/ccc-installation/ccf/openstack-cli-feng-ccf
-OPENSTACK_CCF_CLI="/opt/ccc-installation/ccf/openstack-cli-feng-ccf"
-OPENSTACK_ADMIN_CLI="/opt/ccc-installation/openstack-cli-admin"
-
-"${OPENSTACK_CCF_CLI}" token issue
-
-CCF_TOKEN_PROJECT_ID="$("${OPENSTACK_CCF_CLI}" token issue -f json | jq -r '.project_id')"
-CLOUDERA_PROJECT_ID="$("${OPENSTACK_ADMIN_CLI}" project show cloudera -f value -c id)"
-
-test "${CCF_TOKEN_PROJECT_ID}" = "${CLOUDERA_PROJECT_ID}" \
-  && echo "PASS application credential is scoped to cloudera"
 ```
 
+### 1.5 Create the bootstrap file `bootstrap.env`
 
-
-
-## 4. Create `bootstrap.env`
-
-- `bootstrap.env` provides environment variables for CCF installation.
+- `bootstrap.env` provides environment variables for CCF installer.
+- There is no separate CSK LCM any more. The CCF LCM builds the CCF host cluster itself (`DEPLOY_INFRA=true`) or installs into a Ready cluster you bring.
 
 ```bash
 mkdir -p /opt/ccc-installation/ccf/ccf-lcm
@@ -325,14 +287,40 @@ SMTP_EMAIL_PATH="none"
 EOF
 ```
 
+## 2. Installing Cloudera Cloud Factory in non-air-gapped environments
 
-## 4. Run the CCF installer
+### 2.1 Run the CCF installer
 
 - Start a tmux session
 
 ```bash
 tmux new -s ccf-install
 ```
+
+- Start non-interactive install
+
+- When `DEPLOY_INFRA` is true, the `all` command runs the following provisioning phases before the installation phases:
+  - **provision-infra** creates the servers, the network, and the bastion with OpenTofu or Terraform.
+  - **bootstrap-hosts** prepares the hosts and configures HAProxy on the bastion, which forwards port 6443 to the control plane.
+  - **install-kubernetes** installs Kubernetes and writes the kubeconfig that every later phase uses.
+
+- The installation phases follow, starting with **prepare**. You can also run each provisioning phase separately with the --phase option.
+
+|Order |Phase |Description|
+|1 |prepare |Creates the cert-manager, taikun, tekton-operator, flux-system, tekton, monitoring, ccf-metering, kyverno, and traefik namespaces. For CERT_ISSUER=acme, it also creates the DNS provider Secret in the cert-manager namespace. For CERT_ISSUER=ca, it creates the ccf-ca-secret TLS Secret from CA_CERT_FILE and CA_KEY_FILE in the cert-manager |namespace.|
+|2 |license |Reads license.txt from the folder that holds bootstrap.env, verifies its PGP signature and validity dates, and stores the file in the ccf-seed-license Secret (key license.txt) in the taikun namespace. The installer stops when the file is missing, malformed, expired, not yet valid, or has an invalid signature.|
+|3 |secrets |Creates the regcred image pull Secret in the flux-system, cert-manager, kyverno, and traefik namespaces. When REGISTRY_CA_FILE is set, it also creates the registry-ca Secret in the flux-system namespace and the registry-ca-bundle Secret in the cert-manager namespace.|
+|4 |node-pools  |Reads the worker nodes of the cluster and dedicates the workers beyond the first three to Tekton pipelines. The phase labels and taints the Tekton nodes with ccf_workload=tekton, labels the other workers ccf_workload=apps, and sets the tekton_pod_template cluster variable. A cluster with three or fewer workers gets no dedicated Tekton pool, unless you set CLUSTER_VAR_tekton_nodes.|
+|5 |cluster-vars  |Creates the cluster-vars ConfigMap in the flux-system namespace from the CLUSTER_VAR_ and SMTP variables, including the certificate issuer variables and the Kubernetes OIDC kill switch, and detects an existing Kyverno instance.|
+|6 |cluster-secrets |Creates the taikun-secrets Secret, the pipeline-api-keys Secret, the percona-s3backup-creds Secrets, the Tekton dashboard credentials, the Grafana administrator Secret, and the monitoring storage Secrets, and generates the passwords, cryptographic keys, and tokens that Cloudera Cloud Factory requires. When you set SECRET_OBSERVABILITY_OTLP_AUTHORIZATION, it also creates the observability-otlp-auth Secret and the metering-dbus-credentials Secret. For VAULT_UNSEAL_MODE set to auto, it creates the ccf-openbao-seal Secret. The phase preserves the generated values when you run it again, but it refreshes the metering-dbus-credentials Secret, so that you can rotate the access key.|
+|7 |bootstrap-flux  |Installs Flux, waits for the custom resource definitions, and applies the OCI source manifest and the flux-system Kustomization. Before the first Flux bootstrap, it verifies that the ccf-seed-license Secret holds a valid license. The phase is skipped when Flux is already bootstrapped.|
+|8 |wait-flux |Waits until the Flux OCIRepository is ready and the infra-controllers and infra-configs Kustomizations reconcile. When REGISTRY_CA_FILE is set, it also sets certSecretRef on the HelmRepositories that point at the registry host.|
+|9 |configure-monitoring  |Waits for the flux-system/monitoring Kustomization, and suspends it when MONITORING_ENABLED is false.|
+|10|wait-cert-manager |Waits for the ClusterIssuer custom resource definition. When CERT_ISSUER is set, it then waits for Flux to create the letsencrypt ClusterIssuer. When the ccf artifact has no cert-issuer Kustomization, the phase applies the issuer itself.|
+|11  |vault-init  |Waits for the ccf-openbao-0 Pod, initializes OpenBao when it is not yet initialized, and writes the root token with the unseal or recovery keys to the initialization files.|
+|12  |vault-unseal |Applies the Shamir keys from the initialization file in manual mode, or waits for the replicas to unseal themselves in auto mode. With VAULT_SEAL_MIGRATE=true, it prints the vault operator unseal -migrate commands for a one-way migration from the Shamir keys to the static key. You run the commands yourself, because the installer applies no keys.|
+|13  |vault-configure |Enables the executors, pipelines, and ccf-data key-value engines and the Transit engine, writes the OpenBao policies, and creates the Kubernetes authentication backends and roles. When KUBERNETES_OIDC is true, it also configures the identity token issuer, the signing key, and the ccf-cluster-tokens policy and role, and then publishes the issuer to the cluster-vars ConfigMap.|
+
 
 ```bash
 cd /opt/ccc-installation/ccf/ccf-lcm
@@ -342,8 +330,6 @@ CCF_INSTALL_IMAGE="container.repository.cloudera.com/awc/cloudera/ccf-install:2.
 
 echo "${REGISTRY_PASSWORD}" | podman login container.repository.cloudera.com \
   -u "${REGISTRY_USERNAME}" --password-stdin
-
-LOG="/tmp/install-kubernetes-$(date +%Y%m%d-%H%M%S).log"
 
 set -o pipefail
 
@@ -359,62 +345,59 @@ podman run -it --rm \
   -e REQUESTS_CA_BUNDLE=/certs/ca-bundle.pem \
   --network host \
   "${CCF_INSTALL_IMAGE}" \
-  --phase vault \
+  --phase all \
+  --non-interactive \
+  --yes
+```
+
+- Resume if failed in stage `install-kubernetes`.
+
+```bash
+LOG="/tmp/install-kubernetes-$(date +%Y%m%d-%H%M%S).log"
+
+podman run -it --rm \
+  -v "$(pwd)":/config \
+  -v /opt/private-ca/ca.crt:/certs/ca.crt:ro \
+  -v /opt/private-ca/ca.key:/certs/ca.key:ro \
+  -v /etc/ssl/certs/ca-certificates.crt:/certs/ca-bundle.pem:ro \
+  -v /root/.ssh/id_ed25519:/inputs/id_ed25519:ro,z \
+  -v /root/.ssh/id_ed25519.pub:/inputs/id_ed25519.pub:ro,z \
+  -e SSL_CERT_FILE=/certs/ca-bundle.pem \
+  -e OS_CACERT=/certs/ca-bundle.pem \
+  -e REQUESTS_CA_BUNDLE=/certs/ca-bundle.pem \
+  --network host \
+  "${CCF_INSTALL_IMAGE}" \
+  --phase install-kubernetes \
   --non-interactive \
   --yes 2>&1 | tee "$LOG"
 
 echo "Log saved to: $PWD/$LOG"
 ```
 
+### 2.1 Permit the router’s MAC address after the `provision-infra` stage
 
-Phase = "all"
-Phase = "provision-infra"
-Phase = "bootstrap-hosts"
-Phase = "install-kubernetes"
-Phase = "scale-workers"
-Phase = "prepare"
-Phase = "license"
-Phase = "secrets"
-Phase = "node-pools"
-Phase = "bootstrap-flux"
-Phase = "cluster-vars"
-Phase = "cluster-secrets"
-Phase = "wait-flux"
-Phase = "configure-monitoring"
-Phase = "wait-cert-manager"
-Phase = "vault"
+- This is the most unique network configuration in this **OpenStack-on-OpenStack** setup.
 
-podman run -it --rm \
-  -v "$(pwd)":/config \
-  -v "/opt/private-ca/ca.crt:/certs/ca.crt:ro"  \
-  -v "/opt/private-ca/ca.key:/certs/ca.key:ro"  \
-  -v /root/.ssh/id_ed25519:/inputs/id_ed25519:ro,z \
-  -v /root/.ssh/id_ed25519.pub:/inputs/id_ed25519.pub:ro,z \
-  -e SSL_CERT_FILE=/certs/ca.crt  \
-  -e OS_CACERT=/certs/ca.crt \
-  -e REQUESTS_CA_BUNDLE=/certs/ca.crt \
-  --network host \
-  "${CCF_INSTALL_IMAGE}" \
-  --phase install-kubernetes
+- Once the openstack router `ccf-cluster` has been successfully created, you will encounter the following error:
 
-
-
-  - If the `rabbitmq` HelmRelease remains in an "Unknown: reconciliation in progress" state, please see [issue 2](https://fxu1024.github.io/docs/awc/ccf_installation/#issue-2-http-access-denied-user-taikun---invalid-credentials).
-
-
-
-### 5. Permit the router’s MAC address after the `provision-infra` stage
-
+```console
 [bootstrap] === phase [bootstrap-hosts] FAILED after 5m0s: servers did not become available within 5m0s; verify that the nodes are reachable through the bastion 10.129.81.134 ===
 error: servers did not become available within 5m0s; verify that the nodes are reachable through the bastion 10.129.81.134
+```
+- Get the router ID
 
+```bash
 root@ip-10-129-29-27:/opt/ccc-installation/ccf/ccf-lcm# /opt/ccc-installation/openstack-cli-admin router list
 +--------------------------------------+-------------+--------+-------+----------------------------------+-------------+------+
 | ID                                   | Name        | Status | State | Project                          | Distributed | HA   |
 +--------------------------------------+-------------+--------+-------+----------------------------------+-------------+------+
 | f88666b5-2793-4616-88fc-3b4f54fa2f50 | ccf-cluster | ACTIVE | UP    | f0b1da5f58ae4342895b86800ed88feb | False       | True |
 +--------------------------------------+-------------+--------+-------+----------------------------------+-------------+------+
+```
 
+- Get the list of network agents.
+
+```bash
 root@ip-10-129-29-27:/opt/ccc-installation/ccf/ccf-lcm# /opt/ccc-installation/openstack-cli-admin network agent list \
   --router f88666b5-2793-4616-88fc-3b4f54fa2f50 \
   --long
@@ -425,9 +408,11 @@ root@ip-10-129-29-27:/opt/ccc-installation/ccf/ccf-lcm# /opt/ccc-installation/op
 | 9ec577f6-82f7-49f2-b2ce-b70e7a4a38ec | L3 agent   | ip-10-129-30-253.iopscloud.cloudera.com | nova              | :-)   | UP    | neutron-l3-agent | active   |
 | e73a81fc-ea49-41c2-9a01-90198f71cdc3 | L3 agent   | ip-10-129-31-43.iopscloud.cloudera.com  | nova              | :-)   | UP    | neutron-l3-agent | standby  |
 +--------------------------------------+------------+-----------------------------------------+-------------------+-------+-------+------------------+----------+
+```
 
 - Locate the node with an HA State of "active," then log in to that node and execute the following commands.
 
+```bash
 root@ip-10-129-30-253:~# ip netns exec qrouter-f88666b5-2793-4616-88fc-3b4f54fa2f50 \
   ip -br address
 lo               UNKNOWN        127.0.0.1/8 ::1/128 
@@ -439,43 +424,36 @@ root@ip-10-129-30-253:~# ip netns exec qrouter-f88666b5-2793-4616-88fc-3b4f54fa2
   ip link show qg-704197bd-ad
 3: qg-704197bd-ad@if272: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9000 qdisc noqueue state UP mode DEFAULT group default qlen 1000
     link/ether fa:16:3e:cf:a5:3f brd ff:ff:ff:ff:ff:ff link-netnsid 0
+```
 
-# Port feng-ccc2
-openstack port set d973562b-8107-49b1-a09e-20f7bc059c53 \
-  --allowed-address ip-address=10.129.81.215,mac-address=fa:16:3e:cf:a5:3f \
-  --allowed-address ip-address=10.129.81.134,mac-address=fa:16:3e:cf:a5:3f
+- Permit the router’s MAC address for the upstream ports.
 
-openstack port show d973562b-8107-49b1-a09e-20f7bc059c53 -f yaml -c port_security_enabled -c allowed_address_pairs 
-
+```bash
 while read -r name instance; do
   openstack port set $instance \
-    --allowed-address ip-address=10.129.81.215,mac-address=fa:16:3e:cf:a5:3f \
-    --allowed-address ip-address=10.129.81.134,mac-address=fa:16:3e:cf:a5:3f
+    --allowed-address ip-address=10.129.80.0/22,mac-address=fa:16:3e:cf:a5:3f
 done <<'EOF'
 feng-ccc1 61bdd732-03a9-47a5-87ad-7235ab900436
 feng-ccc2 d973562b-8107-49b1-a09e-20f7bc059c53
+feng-ccc3 49dc0fd5-a826-4b35-95f2-13b984ed2575
+feng-ccc4 4591a558-aade-4c02-a10e-fc2314475ee4
 feng-ccc5 6b15cad4-09ab-488d-a964-37b2c795df22
 EOF
+```
 
+- Verify the allowed_address_pairs rules.
+
+```bash
 while read -r name instance; do
   openstack port show $instance -f yaml -c port_security_enabled -c allowed_address_pairs
 done <<'EOF'
 feng-ccc1 61bdd732-03a9-47a5-87ad-7235ab900436
 feng-ccc2 d973562b-8107-49b1-a09e-20f7bc059c53
+feng-ccc3 49dc0fd5-a826-4b35-95f2-13b984ed2575
+feng-ccc4 4591a558-aade-4c02-a10e-fc2314475ee4
 feng-ccc5 6b15cad4-09ab-488d-a964-37b2c795df22
 EOF
-
-10.129.82.58  Floating IP for Kubernetes external service traefik/traefik from cluster ccf-cluster  
-
-while read -r name instance; do
-  openstack port set $instance \
-    --allowed-address ip-address=10.129.82.58,mac-address=fa:16:3e:cf:a5:3f
-done <<'EOF'
-feng-ccc1 61bdd732-03a9-47a5-87ad-7235ab900436
-feng-ccc2 d973562b-8107-49b1-a09e-20f7bc059c53
-feng-ccc5 6b15cad4-09ab-488d-a964-37b2c795df22
-EOF
-
+```
 
 ## 5. 
 
@@ -1082,6 +1060,9 @@ openssl s_client \
   kubectl get secret tekton-dashboard-basic-auth-cred -n tekton -o json \
     | jq -r '.data | to_entries[] | "\(.key): \(.value | @base64d)"'
   ```
+
+password: Y4YLTCthdBj8xUH2q5wwfDwG
+username: tekton
 
 - log in [https://tekton.ccf.ecscloud.iopscloud.cloudera.com](https://tekton.ccf.ecscloud.iopscloud.cloudera.com).
 

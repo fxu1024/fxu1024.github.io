@@ -70,7 +70,7 @@ sudo journalctl -u named -u named-pkcs11 \
 
 #保留原有 Kerberos 更新策略，同时允许 CCF 更新
 
-ZONE="feng-cai.ecscloud.iopscloud.cloudera.com."
+ZONE="ecscloud.iopscloud.cloudera.com."
 KEY_NAME="ccf-dns-update"
 ipa dnszone-mod "$ZONE" \
   --dynamic-update=TRUE \
@@ -103,18 +103,76 @@ EOF
 
 | 字段 | 应填写的内容 |
 |---|---|
-| **Domain** | `feng-cai.ecscloud.iopscloud.cloudera.com`|
+| **Domain** | `ecscloud.iopscloud.cloudera.com`|
 | **Name Server** | `10.129.80.140:53` |
 | **TSIG Key Name** | `ccf-dns-update` |
 | **TSIG Secret** | Key 文件中的 Base64 Secret |
 | **TSIG Algorithm** | `hmac-sha256` |
 
 
+https://docs.cloudera.com/cloudera-ai/2.0/workspaces-privatecloud/topics/cai-deploying-cloudera-ai.html
+
+
+
+export KUBECONFIG=/opt/ccc-installation/kubeconfig/awc.conf
+
+kubectl -n awc-core create secret generic awc-taikun-secrets \
+  --from-file=TAIKUN_CA_CERT=/opt/private-ca/ca.crt \
+  --dry-run=client -o json |
+  kubectl -n awc-core patch secret awc-taikun-secrets \
+    --type=merge --patch-file /dev/stdin
+
+
 ### 1. Open the Marketplace
 
 #### Select the marketplace item
 
-From the left-hand menu, click **Marketplace**.
+- From the left-hand menu, click **Marketplace**. Go to the **Cloudera Object Store** tile and click **Deploy**.
+
+- In the Package Content section, review the blueprint package content. Click **Deploy Blueprint**.
+
+- In the Data Service Configuration section, specify blueprint deployment options.
+  - Select a Blueprint Version.
+  - Specify the Blueprint Instance Name `feng-ozone` to identify this deployment within your environment.
+  - Select the Performance Tier to set the minimum hardware requirements for all node groups.
+  - For Cluster Deployment, select Use Existing Cluster or **Create New Cluster**.
+
+- In the Cluster Configuration section, set up the cluster and node group configurations.
+  - Configure the Cluster Definition.
+    - Select the Compute Infrastructure. This is the cloud provider or physical data center hosting the nodes. Available infrastructure options depend on your deployment environment.
+    - Enter a Cluster Name for the Kubernetes cluster being provisioned.
+    - Select the DNS Credentials.
+    - Select the Certificate and Trust.
+  - Configure the Control Plane Node.
+    - Select an Instance Flavor.
+    - Specify the Node Count.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 Under **All Items**, locate the **Cloudera AI** card (labelled **CLOUDERA**) and click
 **Deploy**.
