@@ -195,7 +195,7 @@ EOF
 chmod 0644 openstack.rc
 ```
 
-### 1.5 Create the bootstrap file `bootstrap.env`
+### 1.5 Prerequisites - Create the bootstrap file `bootstrap.env`
 
 - `bootstrap.env` provides environment variables for CCF installer.
 - There is no separate CSK LCM any more. The CCF LCM builds the CCF host cluster itself (`DEPLOY_INFRA=true`) or installs into a Ready cluster you bring.
@@ -307,7 +307,7 @@ tmux new -s ccf-install
 - The installation phases follow, starting with **prepare**. You can also run each provisioning phase separately with the --phase option.
 
 |Order |Phase |Description|
-|1 |prepare |Creates the cert-manager, taikun, tekton-operator, flux-system, tekton, monitoring, ccf-metering, kyverno, and traefik namespaces. For CERT_ISSUER=acme, it also creates the DNS provider Secret in the cert-manager namespace. For CERT_ISSUER=ca, it creates the ccf-ca-secret TLS Secret from CA_CERT_FILE and CA_KEY_FILE in the cert-manager |namespace.|
+|1 |prepare |Creates the cert-manager, taikun, tekton-operator, flux-system, tekton, monitoring, ccf-metering, kyverno, and traefik namespaces. For CERT_ISSUER=acme, it also creates the DNS provider Secret in the cert-manager namespace. For CERT_ISSUER=ca, it creates the ccf-ca-secret TLS Secret from CA_CERT_FILE and CA_KEY_FILE in the cert-manager namespace.|
 |2 |license |Reads license.txt from the folder that holds bootstrap.env, verifies its PGP signature and validity dates, and stores the file in the ccf-seed-license Secret (key license.txt) in the taikun namespace. The installer stops when the file is missing, malformed, expired, not yet valid, or has an invalid signature.|
 |3 |secrets |Creates the regcred image pull Secret in the flux-system, cert-manager, kyverno, and traefik namespaces. When REGISTRY_CA_FILE is set, it also creates the registry-ca Secret in the flux-system namespace and the registry-ca-bundle Secret in the cert-manager namespace.|
 |4 |node-pools  |Reads the worker nodes of the cluster and dedicates the workers beyond the first three to Tekton pipelines. The phase labels and taints the Tekton nodes with ccf_workload=tekton, labels the other workers ccf_workload=apps, and sets the tekton_pod_template cluster variable. A cluster with three or fewer workers gets no dedicated Tekton pool, unless you set CLUSTER_VAR_tekton_nodes.|
@@ -374,17 +374,17 @@ podman run -it --rm \
 echo "Log saved to: $PWD/$LOG"
 ```
 
-### 2.1 Permit the router’s MAC address after the `provision-infra` stage
+### 2.2 Permit the router’s MAC address after the `provision-infra` stage
 
 - This is the most unique network configuration in this **OpenStack-on-OpenStack** setup.
 
-- Once the openstack router `ccf-cluster` has been successfully created, you will encounter the following error:
+- Once the openstack router `ccf-cluster` has been successfully created, you will run into the following errors:
 
 ```console
 [bootstrap] === phase [bootstrap-hosts] FAILED after 5m0s: servers did not become available within 5m0s; verify that the nodes are reachable through the bastion 10.129.81.134 ===
 error: servers did not become available within 5m0s; verify that the nodes are reachable through the bastion 10.129.81.134
 ```
-- Get the router ID
+- Get the router ID.
 
 ```bash
 root@ip-10-129-29-27:/opt/ccc-installation/ccf/ccf-lcm# /opt/ccc-installation/openstack-cli-admin router list
@@ -455,123 +455,96 @@ feng-ccc5 6b15cad4-09ab-488d-a964-37b2c795df22
 EOF
 ```
 
-## 5. 
+### 2.3  The monitoring component does not trust the RGW's TLS certificate
 
+- You will run into the following errors in namespace `monitoring`:
+  - Mimir: `x509: certificate signed by unknown authority`
+  - Tempo: `x509: certificate signed by unknown authority`
+  - Loki: TLS certificate verification errors also occur when accessing S3 objects.
 
-CCC 集群使用 `/etc/kubernetes/admin.conf`；CCF 集群使用 `/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig`。
+- The cluster already has the `taikun-ca-bundle` managed by `trust-manager`, but it is distributed based on namespace labels. You need to perform the following steps to resolve this issue.
+  - 1. Created the `ccf-objectstore` Ingress in the `rook-ceph` namespace within the CCC environment. Used `awc-lab-ca` to issue a certificate for `objectstore.ccc.ecscloud.iopscloud.cloudera.com`, with the backend pointing to `rook-ceph-rgw-ceph-objectstore:8080`.
 
-在 CCC 的 rook-ceph 命名空间创建了 ccf-objectstore Ingress，使用 awc-lab-ca 为 objectstore.ccc.ecscloud.iopscloud.cloudera.com 签发证书，后端指向 rook-ceph-rgw-ceph-objectstore:8080。
-使用监控所用的 S3 凭证，通过新 HTTPS 入口访问 cloudera bucket，得到 HTTP 200；使用 monitoring 的 CA Bundle 验证入口证书也成功。
-恢复 monitoring 命名空间的 CA Bundle 注入，并在当前 infra-controllers Kustomization 中加入标签 patch，防止其下一次协调立即移除标签。
-将 Loki、Mimir、Tempo 的 HelmRelease S3 endpoint 改为新入口。重建了两个仍运行旧配置且未就绪的 Mimir Pod。
+```bash
+# Execute the following in the CCC cluster
+kubectl --kubeconfig /etc/kubernetes/admin.conf apply -f - <<'EOF'
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ccf-objectstore
+  namespace: rook-ceph
+  annotations:
+    cert-manager.io/cluster-issuer: awc-lab-ca
+spec:
+  ingressClassName: ingress-traefik
+  tls:
+    - hosts:
+        - objectstore.ccc.ecscloud.iopscloud.cloudera.com
+      secretName: ccf-objectstore-tls
+  rules:
+    - host: objectstore.ccc.ecscloud.iopscloud.cloudera.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: rook-ceph-rgw-ceph-objectstore
+                port:
+                  number: 8080
+EOF
+```
 
+  - 2. Verified access to the `cloudera` bucket via the new HTTPS endpoint using the S3 credentials designated for monitoring; the request returned an HTTP 200 status code. Validation of the Ingress certificate using the monitoring CA bundle was also successful.
 
-1. **为 Ceph ObjectStore 创建独立 HTTPS 入口。** 在 CCC 集群执行：
+  - 3. Restored the CA bundle injection for the `monitoring` namespace and added a label patch to the current `infra-controllers` Kustomization to prevent the label from being removed during the next reconciliation cycle.
 
-   ```bash
-   kubectl --kubeconfig /etc/kubernetes/admin.conf apply -f - <<'EOF'
-   apiVersion: networking.k8s.io/v1
-   kind: Ingress
-   metadata:
-     name: ccf-objectstore
-     namespace: rook-ceph
-     annotations:
-       cert-manager.io/cluster-issuer: awc-lab-ca
-   spec:
-     ingressClassName: ingress-traefik
-     tls:
-       - hosts:
-           - objectstore.ccc.ecscloud.iopscloud.cloudera.com
-         secretName: ccf-objectstore-tls
-     rules:
-       - host: objectstore.ccc.ecscloud.iopscloud.cloudera.com
-         http:
-           paths:
-             - path: /
-               pathType: Prefix
-               backend:
-                 service:
-                   name: rook-ceph-rgw-ceph-objectstore
-                   port:
-                     number: 8080
-   EOF
-   ```
+```bash
+# Execute the following in the CCF cluster
+K=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconf
+kubectl --kubeconfig "$K" label namespace monitoring \
+  ccf.cloudera.com/inject-ca=true --overwrite
 
-   随后等待 `rook-ceph/ccf-objectstore-tls` 证书就绪，并使用安装器中的 S3 凭证测试新入口。对 `cloudera` bucket 的 `ListObjectsV2` 请求返回 **HTTP 200**。
+kubectl --kubeconfig "$K" -n flux-system patch \
+  kustomization infra-controllers --type merge \
+  -p '{
+    "spec": {
+      "patches": [{
+        "target": {
+          "version": "v1",
+          "kind": "Namespace",
+          "name": "monitoring"
+        },
+        "patch": "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: monitoring\n  labels:\n    ccf.cloudera.com/inject-ca: \"true\"\n"
+      }]
+    }
+  }'  
+```
 
-2. **恢复 monitoring 的 CA Bundle。** 我发现 `monitoring/taikun-ca-bundle` 不存在，且 namespace 的注入标签已消失，因此在 CCF 集群执行：
+  - 4. Updated the S3 endpoints in the HelmReleases for Loki, Mimir, and Tempo to point to the new Ingress. Recreated two Mimir pods that were still running the old configuration and had failed to reach a ready state.
 
-   ```bash
-   K=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
+```bash
+kubectl --kubeconfig "$K" -n monitoring patch helmrelease loki \
+  --type merge \
+  -p '{"spec":{"values":{"loki":{"storage":{"s3":{"endpoint":"objectstore.ccc.ecscloud.iopscloud.cloudera.com"}}}}}}'
+kubectl --kubeconfig "$K" -n monitoring patch helmrelease mimir \
+  --type merge \
+  -p '{"spec":{"values":{"mimir":{"structuredConfig":{"common":{"storage":{"s3":{"endpoint":"objectstore.ccc.ecscloud.iopscloud.cloudera.com"}}}}}}}}'
+kubectl --kubeconfig "$K" -n monitoring patch helmrelease tempo \
+  --type merge \
+  -p '{"spec":{"values":{"storage":{"trace":{"s3":{"endpoint":"objectstore.ccc.ecscloud.iopscloud.cloudera.com"}}}}}}'
 
-   kubectl --kubeconfig "$K" label namespace monitoring \
-     ccf.cloudera.com/inject-ca=true --overwrite
-   ```
+kubectl --kubeconfig "$K" -n monitoring delete pod \
+  mimir-compactor-0 mimir-store-gateway-0 --wait=false
+```
 
-   `taikun-ca-bundle` 随后由 trust-manager 创建。我用该 Bundle 验证新入口证书，结果为 `Verify return code: 0 (ok)`。
+- 5. Run **temporary HelmRelease patches** for the current chart versions, featuring the following:
+  - For Loki, component-level `extraEnv` is used to bypass an issue where `global.extraEnv` is incorrectly injected into `envFrom` within the `backend` template.
+  - For Mimir, a verified, functional global CA mount configuration is applied.
+  - For Tempo, CA certificates are mounted on a per-component basis, while existing S3 credential environment variables are preserved.
+  - All three are configured to point to the newly created and validated HTTPS endpoint for `ceph-objectstore`.
 
-3. **在当前 Flux Kustomization 中保留 namespace 标签。** 为避免 `infra-controllers` 下一次协调移除标签，我临时修改了 CCF 集群中的 Kustomization：
-
-   ```bash
-   kubectl --kubeconfig "$K" -n flux-system patch \
-     kustomization infra-controllers --type merge \
-     -p '{
-       "spec": {
-         "patches": [{
-           "target": {
-             "version": "v1",
-             "kind": "Namespace",
-             "name": "monitoring"
-           },
-           "patch": "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: monitoring\n  labels:\n    ccf.cloudera.com/inject-ca: \"true\"\n"
-         }]
-       }
-     }'
-   ```
-
-   修改前检查到该 Kustomization 的 `spec.patches` 为 `null`。
-
-4. **修改三个 HelmRelease 的 S3 endpoint。** 新地址均为 `objectstore.ccc.ecscloud.iopscloud.cloudera.com`：
-
-   ```bash
-   kubectl --kubeconfig "$K" -n monitoring patch helmrelease loki \
-     --type merge \
-     -p '{"spec":{"values":{"loki":{"storage":{"s3":{"endpoint":"objectstore.ccc.ecscloud.iopscloud.cloudera.com"}}}}}}'
-
-   kubectl --kubeconfig "$K" -n monitoring patch helmrelease mimir \
-     --type merge \
-     -p '{"spec":{"values":{"mimir":{"structuredConfig":{"common":{"storage":{"s3":{"endpoint":"objectstore.ccc.ecscloud.iopscloud.cloudera.com"}}}}}}}}'
-
-   kubectl --kubeconfig "$K" -n monitoring patch helmrelease tempo \
-     --type merge \
-     -p '{"spec":{"values":{"storage":{"trace":{"s3":{"endpoint":"objectstore.ccc.ecscloud.iopscloud.cloudera.com"}}}}}}'
-   ```
-
-   然后对三个 HelmRelease 添加了 `reconcile.fluxcd.io/requestedAt` 和 `reconcile.fluxcd.io/resetAt` 注解，触发协调并重置失败计数；Mimir 后来又单独触发了一次协调。
-
-5. **重建两个未就绪的旧 Mimir Pod。** 它们仍在使用旧 S3 配置，我执行了：
-
-   ```bash
-   kubectl --kubeconfig "$K" -n monitoring delete pod \
-     mimir-compactor-0 mimir-store-gateway-0 --wait=false
-   ```
-
-   StatefulSet 随后创建了新 Pod。
-
-最后一次检查时，**Tempo HelmRelease 已为 `Ready=True`**；Loki backend 和 read 已就绪，但 `loki-write-3` 仍因调度限制 Pending；Mimir 的新 Pod 正在启动，HelmRelease 仍在协调。
-
-这些是**集群内的临时修改**，尚未写入 Flux 持久配置源。现有的 `rgw.ccc...` OpenStack RGW 入口没有被切换，其他 S3 客户端的 endpoint 也没有修改。
-
-
-
-下面是一套**针对当前 chart 版本的临时 HelmRelease 补丁**，包含：
-
-- Loki 使用组件级 `extraEnv`，避开 `backend` 模板中 `global.extraEnv` 被错误写入 `envFrom` 的问题。
-- Mimir 使用已验证生效的全局 CA 挂载配置。
-- Tempo 按组件挂载 CA，并保留原有的 S3 凭证环境变量。
-- 三者均指向新建并验证过的 `ceph-objectstore` HTTPS 入口。
-
-执行前请确认 `monitoring` Kustomization 仍处于暂停状态，并且 CA Bundle 存在：
+- please confirm that the `monitoring` Kustomization remains suspended and that the CA Bundle exists:
 
 ```bash
 export KUBECONFIG=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
@@ -581,15 +554,14 @@ kubectl -n flux-system get kustomization monitoring \
 
 kubectl -n monitoring get configmap taikun-ca-bundle \
   -o jsonpath='{.data.ca-certificates\.crt}' | head -1
+
+# The expected outputs are `true` and `-----BEGIN CERTIFICATE-----`, respectively.  
 ```
 
-预期分别输出 `true` 和 `-----BEGIN CERTIFICATE-----`。
-
-### 1. Loki
-
-以下命令保留已有数组中的其他项，并替换同名 CA 配置：
+- Loki patch: 
 
 ```bash
+# Note: The `read` mount is configured separately here because the `read` Deployment template currently in use does not have global mounts applied.
 kubectl -n monitoring get helmrelease loki -o json |
   jq '
     .spec.values as $v |
@@ -682,11 +654,10 @@ kubectl -n monitoring get helmrelease loki -o json |
     --type merge --patch-file /dev/stdin
 ```
 
-这里单独配置 `read` 的挂载，是因为当前使用的 read Deployment 模板没有应用全局挂载。
-
-### 2. Mimir
+- Mimir Patch:
 
 ```bash
+# This command preserves the existing AWS/S3 credential references in `global.extraEnv` and only modifies the CA configuration for each component
 kubectl -n monitoring get helmrelease mimir -o json |
   jq '
     .spec.values as $v |
@@ -739,9 +710,7 @@ kubectl -n monitoring get helmrelease mimir -o json |
     --type merge --patch-file /dev/stdin
 ```
 
-### 3. Tempo
-
-该命令保留 `global.extraEnv` 中已有的 AWS/S3 凭证引用，只修改各组件的 CA 配置：
+- Tempo Patch:
 
 ```bash
 kubectl -n monitoring get helmrelease tempo -o json |
@@ -807,7 +776,7 @@ kubectl -n monitoring get helmrelease tempo -o json |
     --type merge --patch-file /dev/stdin
 ```
 
-### 4. 触发协调并检查
+- Trigger reconcile and check
 
 ```bash
 TOKEN="$(date +%s)"
@@ -822,69 +791,48 @@ done
 kubectl -n monitoring get helmrelease loki mimir tempo -w
 ```
 
-另开终端检查 Pod：
+## 3. Post-installation tasks
 
+### 3.1 Manually create CCC DNS entries
+
+- Get the Traefik load balancer IP:
+  
 ```bash
-kubectl -n monitoring get pods -w
+export KUBECONFIG=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
+TRAEFIK_LB_IP="$(kubectl get svc -n traefik traefik -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
+echo "${TRAEFIK_LB_IP}"
 ```
-
-这些补丁直接修改集群内 HelmRelease。**恢复 `monitoring` Kustomization 协调后，如果持久配置源没有相同配置，Flux 仍可能将其覆盖。**此外，`loki-write-3` 此前有独立的内存和调度限制，补丁本身不会解决该 Pending 问题。
-
-
-
-
-## 6. Manually create CCC DNS entries
-
-  - Get the Traefik load balancer IP:
-  
-  ```bash
-  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
-  TRAEFIK_LB_IP="$(kubectl get svc -n traefik traefik -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
-  echo "${TRAEFIK_LB_IP}"
-  ```
-  
-  ```text
-  10.129.82.58
-  ```
-  
-  - Log in to the FreeIPA Server and add A records using the `ipa` command.
-  
-  ```bash
-  ssh centos@ip-10-129-80-140.iopscloud.cloudera.com
-  ```
-  
-  ```bash  
-  ipa dnszone-add ccf.ecscloud.iopscloud.cloudera.com
-  ipa dnsrecord-add ccf.ecscloud.iopscloud.cloudera.com. '*' --a-rec=10.129.82.58
-  ```
-
-  - Validate:
-
-  ```bash
-  dig +short app.ccf.ecscloud.iopscloud.cloudera.com A
-  ```
-
-  ```text
-  10.129.82.58
-  ```
-
-
-我修改了 **CCF 集群** `kube-system` 命名空间中的 `nodelocaldns` ConfigMap，在现有 Corefile 前增加了一个独立的 DNS 转发块：
 
 ```text
-ccf.ecscloud.iopscloud.cloudera.com:53 {
-    errors
-    cache 30
-    reload
-    loop
-    bind 169.254.25.10
-    forward . 10.129.80.140
-}
+10.129.82.58
 ```
 
-这样，NodeLocal DNS 收到 `*.ccf.ecscloud.iopscloud.cloudera.com` 查询时，会转发给 `10.129.80.140`。
+- Log in to the FreeIPA Server and add A records using the `ipa` command.
 
-我执行的是下面的命令。它先读取现有 Corefile，只有在该域名的 server block 不存在时才添加，因此保留了原有配置：
+```bash
+ssh centos@ip-10-129-80-140.iopscloud.cloudera.com
+```
+
+```bash  
+ipa dnszone-add ccf.ecscloud.iopscloud.cloudera.com
+ipa dnsrecord-add ccf.ecscloud.iopscloud.cloudera.com. '*' --a-rec=10.129.82.58
+```
+- Validate:
+```bash
+dig +short app.ccf.ecscloud.iopscloud.cloudera.com A
+```
+```text
+10.129.82.58
+```
+
+- List the Ingress resources and their addresses.
+```bash
+kubectl get ingress -A
+```
+
+### 3.2 Add a separate DNS forwarding block for ConfigMap `nodelocaldns`
+
+- When NodeLocal DNS receives a query for `*.ccf.ecscloud.iopscloud.cloudera.com`, it forwards the request to `10.129.80.140`.
 
 ```bash
 export KUBECONFIG=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
@@ -915,28 +863,141 @@ print(json.dumps({"data": {"Corefile": updated}}))
     --type merge --patch-file /dev/stdin
 ```
 
-之后我从 Tekton 命名空间的一个现有 Pod 中验证：
-
-```bash
-kubectl -n tekton exec terraform-db-pg-db-pgbouncer-784bf4ccbd-cfvf2 -- \
-  getent ahostsv4 api.ccf.ecscloud.iopscloud.cloudera.com
-```
-
-解析结果包含 `10.129.82.58`。随后使用 `curl -k` 测试该 API，收到了 HTTP `405`，说明请求到达了只接受 POST 的登录接口。**这个 `curl -k` 测试没有验证 TLS 信任**；它只验证了 DNS、网络和 HTTP 响应。
-
-你可以检查当前配置：
+- Review the new configuration.
 
 ```bash
 kubectl -n kube-system get configmap nodelocaldns \
   -o jsonpath='{.data.Corefile}'
 ```
 
-这次修改直接写入 ConfigMap；如果安装器或其他配置管理流程重新生成该 Corefile，专用转发可能被覆盖，后续需要将其纳入持久配置源。
+- Verify from an existing Pod in the Tekton namespace:
+
+```bash
+kubectl -n tekton exec terraform-db-pg-db-pgbouncer-784bf4ccbd-cfvf2 -- \
+  getent ahostsv4 api.ccf.ecscloud.iopscloud.cloudera.com
+```
+
+### 3.3 Verify the Cloudera Cloud Factory installation
+
+- Confirm that the Flux source and the Kustomizations reconcile.
+
+```bash
+kubectl get ocirepository -n flux-system
+# NAME          URL                                                               READY   STATUS                                                                                                             AGE
+# flux-system   oci://container.repository.cloudera.com/awc/cloudera/taikun/ccf   True    stored artifact for digest '2.0.0-b.369@sha256:8fe4bc237c5087d73b123a6bd8f4d0b660a4f2fede6a5c5a4244e5f51a8ae8f3'   11d
+
+kubectl get kustomization -n flux-system
+# The OCIRepository and the flux-system, infra-controllers, infra-configs, and monitoring Kustomizations report True in the READY column.
+# NAME                 AGE   READY   STATUS
+# apps                 11d   True    Applied revision: 2.0.0-b.369@sha256:8fe4bc237c5087d73b123a6bd8f4d0b660a4f2fede6a5c5a4244e5f51a8ae8f3
+# ccf-metering         11d           
+# ccf-metering-infra   11d           
+# cert-issuer          11d   True    Applied revision: 2.0.0-b.369@sha256:8fe4bc237c5087d73b123a6bd8f4d0b660a4f2fede6a5c5a4244e5f51a8ae8f3
+# flux                 11d   True    Applied revision: 2.0.0-b.369@sha256:8fe4bc237c5087d73b123a6bd8f4d0b660a4f2fede6a5c5a4244e5f51a8ae8f3
+# flux-system          11d   True    Applied revision: 2.0.0-b.369@sha256:8fe4bc237c5087d73b123a6bd8f4d0b660a4f2fede6a5c5a4244e5f51a8ae8f3
+# infra-configs        11d   True    Applied revision: 2.0.0-b.369@sha256:8fe4bc237c5087d73b123a6bd8f4d0b660a4f2fede6a5c5a4244e5f51a8ae8f3
+# infra-controllers    11d   True    Applied revision: 2.0.0-b.369@sha256:8fe4bc237c5087d73b123a6bd8f4d0b660a4f2fede6a5c5a4244e5f51a8ae8f3
+# monitoring           11d   False   health check failed after 377.944555ms: failed early due to stalled resources: [HelmRelease/monitoring/loki status: 'Failed']
+# tekton               11d   True    Applied revision: 2.0.0-b.369@sha256:8fe4bc237c5087d73b123a6bd8f4d0b660a4f2fede6a5c5a4244e5f51a8ae8f3
+# tekton-config        11d   True    Applied revision: 2.0.0-b.369@sha256:8fe4bc237c5087d73b123a6bd8f4d0b660a4f2fede6a5c5a4244e5f51a8ae8f3
+# tekton-dashboard     11d   True    Applied revision: 2.0.0-b.369@sha256:8fe4bc237c5087d73b123a6bd8f4d0b660a4f2fede6a5c5a4244e5f51a8ae8f3
+# tekton-operator      11d   True    Applied revision: 2.0.0-b.369@sha256:8fe4bc237c5087d73b123a6bd8f4d0b660a4f2fede6a5c5a4244e5f51a8ae8f3
+# vars                 11d   True    Applied revision: 2.0.0-b.369@sha256:8fe4bc237c5087d73b123a6bd8f4d0b660a4f2fede6a5c5a4244e5f51a8ae8f3
+# versions             11d   True    Applied revision: 2.0.0-b.369@sha256:8fe4bc237c5087d73b123a6bd8f4d0b660a4f2fede6a5c5a4244e5f51a8ae8f3
+```
+
+- Confirm that the Cloudera Cloud Factory Pods are running.
+
+```bash
+# The database Pods and the taikun-api Pod report Running, and the database migration Job reports Completed.
+kubectl get pods -n taikun
+```
+
+- Confirm that the certificate issuer is ready.
+
+```bash
+# An issuer that is not ready causes Traefik to serve its own default certificate instead of the Cloudera Cloud Factory certificate.
+kubectl get clusterissuer
+NAME                 READY   AGE
+eksproxy-ca-issuer   True    11d
+letsencrypt          True    11d
+selfsigned-issuer    True    11d
+```bash
+
+- Confirm that cert-manager has issued the certificates.
+
+```bash
+kubectl get certificate -A \
+  -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,SECRET:.spec.secretName,ISSUER:.spec.issuerRef.name,KIND:.spec.issuerRef.kind'
+# Every certificate reports True in the READY column.
+# NAMESPACE          NAME                                        READY   SECRET                                       ISSUER                          KIND
+# cert-manager       eksproxy-ca                                 True    eksproxy-ca-secret                           selfsigned-issuer               ClusterIssuer
+# cert-manager       trust-manager                               True    trust-manager-tls                            trust-manager                   Issuer
+# monitoring         grafana-db-pg-db-cluster-ca-cert            True    grafana-db-pg-db-cluster-ca-cert             grafana-db-pg-db-ca-issuer      Issuer
+# monitoring         grafana-db-pg-db-cluster-cert               True    grafana-db-pg-db-cluster-cert                grafana-db-pg-db-tls-issuer     Issuer
+# monitoring         grafana-db-pg-db-grafana-db-vxj5-cert       True    grafana-db-pg-db-grafana-db-vxj5-certs       grafana-db-pg-db-tls-issuer     Issuer
+# monitoring         grafana-db-pg-db-pgbackrest-client-cert     True    grafana-db-pg-db-pgbackrest-client-tls       grafana-db-pg-db-tls-issuer     Issuer
+# monitoring         grafana-db-pg-db-pgbackrest-repo-cert       True    grafana-db-pg-db-pgbackrest-repo-tls         grafana-db-pg-db-tls-issuer     Issuer
+# monitoring         grafana-db-pg-db-pgbouncer-cert             True    grafana-db-pg-db-pgbouncer-frontend-tls      grafana-db-pg-db-tls-issuer     Issuer
+# monitoring         grafana-general-tls                         True    grafana-general-tls                          letsencrypt                     ClusterIssuer
+# taikun             ccf-openbao-internal-cert                   True    ccf-openbao-tls                              eksproxy-ca-issuer              ClusterIssuer
+# taikun             openbao-db-pg-db-cluster-ca-cert            True    openbao-db-pg-db-cluster-ca-cert             openbao-db-pg-db-ca-issuer      Issuer
+# taikun             openbao-db-pg-db-cluster-cert               True    openbao-db-pg-db-cluster-cert                openbao-db-pg-db-tls-issuer     Issuer
+# taikun             openbao-db-pg-db-openbao-db-ct8z-cert       True    openbao-db-pg-db-openbao-db-ct8z-certs       openbao-db-pg-db-tls-issuer     Issuer
+# taikun             openbao-db-pg-db-openbao-db-kgw5-cert       True    openbao-db-pg-db-openbao-db-kgw5-certs       openbao-db-pg-db-tls-issuer     Issuer
+# taikun             openbao-db-pg-db-openbao-db-v62w-cert       True    openbao-db-pg-db-openbao-db-v62w-certs       openbao-db-pg-db-tls-issuer     Issuer
+# taikun             openbao-db-pg-db-pgbackrest-client-cert     True    openbao-db-pg-db-pgbackrest-client-tls       openbao-db-pg-db-tls-issuer     Issuer
+# taikun             openbao-db-pg-db-pgbackrest-repo-cert       True    openbao-db-pg-db-pgbackrest-repo-tls         openbao-db-pg-db-tls-issuer     Issuer
+# taikun             openbao-db-pg-db-pgbouncer-cert             True    openbao-db-pg-db-pgbouncer-frontend-tls      openbao-db-pg-db-tls-issuer     Issuer
+# taikun             taikun-db-pg-db-cluster-ca-cert             True    taikun-db-pg-db-cluster-ca-cert              taikun-db-pg-db-ca-issuer       Issuer
+# taikun             taikun-db-pg-db-cluster-cert                True    taikun-db-pg-db-cluster-cert                 taikun-db-pg-db-tls-issuer      Issuer
+# taikun             taikun-db-pg-db-pgbackrest-client-cert      True    taikun-db-pg-db-pgbackrest-client-tls        taikun-db-pg-db-tls-issuer      Issuer
+# taikun             taikun-db-pg-db-pgbackrest-repo-cert        True    taikun-db-pg-db-pgbackrest-repo-tls          taikun-db-pg-db-tls-issuer      Issuer
+# taikun             taikun-db-pg-db-pgbouncer-cert              True    taikun-db-pg-db-pgbouncer-frontend-tls       taikun-db-pg-db-tls-issuer      Issuer
+# taikun             taikun-db-pg-db-taikun-db-k4zn-cert         True    taikun-db-pg-db-taikun-db-k4zn-certs         taikun-db-pg-db-tls-issuer      Issuer
+# taikun             taikun-db-pg-db-taikun-db-ppdq-cert         True    taikun-db-pg-db-taikun-db-ppdq-certs         taikun-db-pg-db-tls-issuer      Issuer
+# taikun             taikun-db-pg-db-taikun-db-vgpz-cert         True    taikun-db-pg-db-taikun-db-vgpz-certs         taikun-db-pg-db-tls-issuer      Issuer
+# taikun             taikun-vault-internal-cert                  True    taikun-vault-tls                             eksproxy-ca-issuer              ClusterIssuer
+# taikun             timescale-db-pg-db-cluster-ca-cert          True    timescale-db-pg-db-cluster-ca-cert           timescale-db-pg-db-ca-issuer    Issuer
+# taikun             timescale-db-pg-db-cluster-cert             True    timescale-db-pg-db-cluster-cert              timescale-db-pg-db-tls-issuer   Issuer
+# taikun             timescale-db-pg-db-pgbackrest-client-cert   True    timescale-db-pg-db-pgbackrest-client-tls     timescale-db-pg-db-tls-issuer   Issuer
+# taikun             timescale-db-pg-db-pgbackrest-repo-cert     True    timescale-db-pg-db-pgbackrest-repo-tls       timescale-db-pg-db-tls-issuer   Issuer
+# taikun             timescale-db-pg-db-pgbouncer-cert           True    timescale-db-pg-db-pgbouncer-frontend-tls    timescale-db-pg-db-tls-issuer   Issuer
+# taikun             timescale-db-pg-db-timescale-db-nrpm-cert   True    timescale-db-pg-db-timescale-db-nrpm-certs   timescale-db-pg-db-tls-issuer   Issuer
+# taikun             timescale-db-pg-db-timescale-db-tfkp-cert   True    timescale-db-pg-db-timescale-db-tfkp-certs   timescale-db-pg-db-tls-issuer   Issuer
+# taikun             timescale-db-pg-db-timescale-db-zxvl-cert   True    timescale-db-pg-db-timescale-db-zxvl-certs   timescale-db-pg-db-tls-issuer   Issuer
+# taikun             tls-cert-ccf-mailbox                        True    tls-cert-ccf-mailbox                         letsencrypt                     ClusterIssuer
+# taikun             tls-cert-ccf-mcp                            True    tls-cert-ccf-mcp                             letsencrypt                     ClusterIssuer
+# taikun             tls-cert-taikun                             True    tls-cert-taikun                              letsencrypt                     ClusterIssuer
+# taikun             tls-cert-taikun-ui                          True    tls-cert-taikun-ui                           letsencrypt                     ClusterIssuer
+# taikun             tls-selfcert-eksproxy-ca                    True    tls-selfcert-eksproxy-ca                     eksproxy-ca-issuer              ClusterIssuer
+# tekton-pipelines   tls-cert-tekton-dashboard                   True    tls-cert-tekton-dashboard                    letsencrypt                     ClusterIssuer
+# tekton             terraform-db-pg-db-cluster-ca-cert          True    terraform-db-pg-db-cluster-ca-cert           terraform-db-pg-db-ca-issuer    Issuer
+# tekton             terraform-db-pg-db-cluster-cert             True    terraform-db-pg-db-cluster-cert              terraform-db-pg-db-tls-issuer   Issuer
+# tekton             terraform-db-pg-db-pgbackrest-client-cert   True    terraform-db-pg-db-pgbackrest-client-tls     terraform-db-pg-db-tls-issuer   Issuer
+# tekton             terraform-db-pg-db-pgbackrest-repo-cert     True    terraform-db-pg-db-pgbackrest-repo-tls       terraform-db-pg-db-tls-issuer   Issuer
+# tekton             terraform-db-pg-db-pgbouncer-cert           True    terraform-db-pg-db-pgbouncer-frontend-tls    terraform-db-pg-db-tls-issuer   Issuer
+# tekton             terraform-db-pg-db-terraform-db-tlms-cert   True    terraform-db-pg-db-terraform-db-tlms-certs   terraform-db-pg-db-tls-issuer   Issuer
+```
+
+- Confirm that every Cloudera Cloud Factory host has an Ingress address.
+
+```bash
+kubectl get ingress -A
+# Each Cloudera Cloud Factory host is listed with the external address of the Ingress controller.
+# NAMESPACE          NAME                            CLASS     HOSTS                                           ADDRESS        PORTS     AGE
+# monitoring         kube-prometheus-stack-grafana   traefik   grafana.ccf.ecscloud.iopscloud.cloudera.com     10.129.82.58   80, 443   11d
+# taikun             ccf-mailbox                     traefik   mailbox.ccf.ecscloud.iopscloud.cloudera.com     10.129.82.58   80, 443   11d
+# taikun             ccf-mcp                         traefik   mcp.ccf.ecscloud.iopscloud.cloudera.com         10.129.82.58   80, 443   11d
+# taikun             taikun-api                      traefik   api.ccf.ecscloud.iopscloud.cloudera.com         10.129.82.58   80, 443   11d
+# taikun             taikun-console                  traefik   api.ccf.ecscloud.iopscloud.cloudera.com         10.129.82.58   80, 443   11d
+# taikun             taikun-eksproxy                 traefik   eks-proxy.ccf.ecscloud.iopscloud.cloudera.com   10.129.82.58   80, 443   11d
+# taikun             taikun-ui                       traefik   app.ccf.ecscloud.iopscloud.cloudera.com         10.129.82.58   80, 443   11d
+# tekton-pipelines   tekton-dashboard                traefik   tekton.ccf.ecscloud.iopscloud.cloudera.com      10.129.82.58   80, 443   11d
+```
 
 
-
-
-## 7. Verify application access
+### 3.4 Log in to the Cloudera Cloud Factory web interface
 
 - Artifact Hub: [https://hub.ccf.ecscloud.iopscloud.cloudera.com/](https://hub.ccf.ecscloud.iopscloud.cloudera.com/)
 
