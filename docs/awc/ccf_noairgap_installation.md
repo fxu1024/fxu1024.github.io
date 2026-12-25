@@ -28,7 +28,7 @@ grand_parent: Anywhere Cloud
 |Cloudera Cloud Factory|ccf installer|container.repository.cloudera.com/awc/cloudera/ccf-install:2.0.0-b.25|
 |Cloudera Cloud Factory|ccf flux manifest|container.repository.cloudera.com/awc/cloudera/taikun/ccf:2.0.0-b.369|
 
-- [CA requirements:](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#28-prerequisites---certificate-authority-and-the-endpoint-certificates) Create certificate authority and the endpoint certificates.
+- [CA requirements:](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#28-prerequisites---certificate-authority-and-the-endpoint-certificates) Create certificate authority and root CA.
 
 ```
 /opt/private-ca/
@@ -51,12 +51,12 @@ grand_parent: Anywhere Cloud
 
 ### 1.2 Prerequisites - Add the Ubuntu base image
 
-- Run on `feng-ccc1` as **`ubuntu`**. 
+- Run on `feng-ccc1` as **`ubuntu`**. switch to **`root`**. All subsequent commands run as **`root`** on node `feng-ccc1` unless noted.
 
 - Create the new yaml file for stage `ccf_resources`
 
 ```bash
-sudo tee /opt/ccc-installation/config/ccf-ubuntu-image.yaml >/dev/null <<'EOF'
+tee /opt/ccc-installation/config/ccf-ubuntu-image.yaml >/dev/null <<'EOF'
 ccf_images:
   - name: ccf-ubuntu-26.04
     source: container.repository.cloudera.com/awc/cloudera_thirdparty/cloud-images/ubuntu:ubuntu-26.04-server-cloudimg-amd64
@@ -1137,9 +1137,6 @@ openssl s_client \
   kubectl get secret tekton-dashboard-basic-auth-cred -n tekton -o json \
     | jq -r '.data | to_entries[] | "\(.key): \(.value | @base64d)"'
   ```
-
-password: Y4YLTCthdBj8xUH2q5wwfDwG
-username: tekton
 
 - log in [https://tekton.ccf.ecscloud.iopscloud.cloudera.com](https://tekton.ccf.ecscloud.iopscloud.cloudera.com).
 
