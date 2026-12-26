@@ -1021,7 +1021,7 @@ EOF
 |12|ccc_validation  |Runs the verification tests across compute, volumes and networking  |3 minutes|
 |13|ccf_resources |Creates the project, flavors, images, application credentials and object store bucket |2 minutes|
 
-- Use tmux.
+- Start a tmux session
 
 ```bash
 tmux new-session -A -s ccc-install
@@ -1054,7 +1054,7 @@ podman run --rm --name ccc-lcm --network host \
   --unattended
 ```
 
- - Resume if failed in stage `reconcile_openstack`.
+- Resume if failed in stage `reconcile_openstack`.
   
 ```bash
 podman run --rm --name ccc-lcm --network host \

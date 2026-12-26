@@ -146,7 +146,7 @@ tail -f /opt/ccc-installation/logs/ccf-ubuntu-image-import.log
 ```
 
 
-### 1.3 Prerequisites - Remove the property `hw:mem_page_size` for all flavors
+### 1.4 Prerequisites - Remove the property `hw:mem_page_size` for all flavors
 
 - Remove the property hw:mem_page_size for all flavors.
 
@@ -168,7 +168,7 @@ while read -r id; do
 done
 ```
 
-### 1.4 Prerequisites - Create the INFRA_CLOUD_CREDENTIALS_FILE `openstack.rc`
+### 1.5 Prerequisites - Create the INFRA_CLOUD_CREDENTIALS_FILE `openstack.rc`
 
 - Cloud credentials must never be stored in bootstrap.env. Put the provider's standard credential variables in a separate file in the configuration directory and point INFRA_CLOUD_CREDENTIALS_FILE at it. 
 - Note: There are currently two projects in CCC — **"admin"** and **"cloudera"**. All subsequent operations will be based on the project "cloudera", so please ensure the INFRA_CLOUD_CREDENTIALS_FILE `openstack.rc` is available.
@@ -207,7 +207,7 @@ EOF
 chmod 0644 openstack.rc
 ```
 
-### 1.5 Prerequisites - Create the bootstrap file `bootstrap.env`
+### 1.6 Prerequisites - Create the bootstrap file `bootstrap.env`
 
 - `bootstrap.env` provides environment variables for CCF installer.
 - There is no separate CSK LCM any more. The CCF LCM builds the CCF host cluster itself (`DEPLOY_INFRA=true`) or installs into a Ready cluster you bring.
@@ -1096,52 +1096,7 @@ openssl s_client \
 
 ![](../../assets/images/awc/ccf015.png)
 
-
-### 3.8 Add a Cloudera Cloud Core cloud credential in CCF
-
-- Prepare for registering `CLOUD CREDENTIALS`.
-  
-  ```bash
-  source /opt/ccc-installation/ccf/ccf-lcm/openstack.rc
-  printf 'Auth URL: %s\n' "${OS_AUTH_URL}"
-  printf 'Application Credential ID: %s\n' "${OS_APPLICATION_CREDENTIAL_ID}"
-  printf 'Application Credential Secret: %s\n' "${OS_APPLICATION_CREDENTIAL_SECRET}"
-  ```
-
-  ```text
-  https://app.ccf.ecscloud.iopscloud.cloudera.com/cloud-credentials/cloudcore
-  ```
-
-- Open cloud-credentials page:
-  - Cloud Name: `feng-ccc`
-  - Organization: `feng`
-  - Login Type: **Use application credentials**
-  - Application Credential ID: `OS_APPLICATION_CREDENTIAL_ID` from the command above
-  - Application Credential Secret: `OS_APPLICATION_CREDENTIAL_SECRET` from the command above
-  - Url: `OS_AUTH_URL` from the command above
-  - Continent: `us-no (North America)`
-  - Project: `cloudera`
-  - Region: `RegionOne`
-  - Public Network: `external-net`
-  - Load Balancer Provider: `Amphora`
-  - Shared Filesystem: `cephfsnativetype`
-  - Availability Zone: enable Zone: `nova`
-  - Volume Type: leave disabled unless a specific Cinder volume type is required
-  - Import Network: leave disabled unless a specific Import Network is required
-  - Kubernetes Image: leave disabled unless a specific Kubernetes Image is required
-
-- Leave **ADMIN CLOUD CREDENTIALS** unchecked, then click **ADD CLOUD CREDENTIALS**.
-
-![](../../assets/images/awc/ccf016.png)
-
-![](../../assets/images/awc/ccf017.png)
-
-![](../../assets/images/awc/ccf018.png)
-
-- If you are unable to modify the Project, Region, or Public Network when adding cloud credentials via the CCF UI, please see [issue 3](https://fxu1024.github.io/docs/awc/ccf_installation/#issue-3-failed-to-verify-certificate-x509-certificate-signed-by-unknown-authority).
-
-
-### 3.9 Access the Tekton dashboard
+### 3.8 Access the Tekton dashboard
 
 - Extract credential from secret `tekton-dashboard-basic-auth-cred`.
 
