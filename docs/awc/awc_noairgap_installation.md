@@ -24,7 +24,7 @@ grand_parent: Anywhere Cloud
 |Anywhere Cloud|Anywhere Cloud|container.repository.cloudera.com/awc/cloudera-helm/awc-core/anywhere-cloud:2.0.0-b.436|
 |Anywhere Cloud|Data Services Marketplace|container.repository.cloudera.com/awc/cloudera/marketplace/catalog:latest|
 
-- Create the [wildcard records](https://fxu1024.github.io/docs/awc/awc_installation/#14-create-awc-dns-records-manually) to covers all service hostnames.
+- Create the [wildcard records](https://fxu1024.github.io/docs/awc/awc_noairgap_installation/#37-create-awc-dns-records-manually) to cover AWC service.
 
 ## 2. Prepare Cloudera Cloud Factory for Anywhere Cloud
 
@@ -569,7 +569,7 @@ The Select catalog page opens.
 
 - On the Extra Values tab, paste the DNS configuration in YAML format, replacing the placeholders with your environment values.
 
-```cosole
+```bash
 apiServerIp: "{{taikun_ingress}}"
 
 dns:
@@ -824,7 +824,7 @@ https://console.awc.ecscloud.iopscloud.cloudera.com
 ![](../../assets/images/awc/ccf049.png)
 
 
-## Troubleshooting Reference
+## 4. Troubleshooting Reference
 
 ### issue 1. PredicateValidator: Forbidden name occurred
 
