@@ -1895,7 +1895,6 @@ sudo /usr/bin/python3 -m pip install \
   - `--no-deps`: Does not install or upgrade other dependency packages
   - `>=36.0.0,<37.0.0`: Restricts the version range for the Kubernetes Client
 
-
 ## issue 5. Intermittent timeouts during Helm repository login
 
 **Errors**

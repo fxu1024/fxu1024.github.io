@@ -82,8 +82,6 @@ grand_parent: Anywhere Cloud
 
 ![](../../assets/images/awc/ccf018.png)
 
-- If you are unable to modify the Project, Region, or Public Network when adding cloud credentials via the CCF UI, please see [issue 3](https://fxu1024.github.io/docs/awc/ccf_installation/#issue-3-failed-to-verify-certificate-x509-certificate-signed-by-unknown-authority).
-
 
 ### 2.2 Add a DNS credential
 
@@ -246,8 +244,6 @@ ssh-ed25519 xxxxx root@ip-10-129-29-27.iopscloud.cloudera.com
 | NTP Server         | Leave empty               |
 | Allowed Hosts      | Leave empty               |
 | Trusted Registries | Leave empty               |
-
-- If the page displays the error: "PredicateValidator: Forbidden name occurred.", please see [issue 1](https://fxu1024.github.io/docs/awc/awc_installation/#issue-1-predicatevalidator-forbidden-name-occurred).
 
 - Also update the **`default`** access profile with the same DNS addresses (keep
 Name as `default`).

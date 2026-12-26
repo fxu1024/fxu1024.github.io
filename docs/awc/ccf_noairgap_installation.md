@@ -1237,3 +1237,55 @@ Fatal glibc error: CPU does not support x86-64-v3
 **Solution**
 
 - Please see [Modify the libvirt values for Nova and remove --use-fqdn setting during the reconcile_openstack stage](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#37--modify-the-libvirt-values-for-nova-and-remove---use-fqdn-setting-during-the-reconcile_openstack-stage).
+
+
+### issue 4. The etcd instance supporting the API server experienced significant latency and leader elections
+
+**Errors**
+
+- HAProxy on the CCF bastion host indicates that all three Kubernetes API backends are unavailable; consequently, attempts to access 10.129.81.134:6443 result in an EOF error.
+- Upon logging into `ccf-cluster-control-plane-1`, the `etcd` logs reveal numerous request timeouts—with some requests taking approximately 17 seconds—alongside "leader changed" events and timeouts while waiting for `ReadIndex`.
+- A subsequent check using `etcdctl endpoint health` shows that all three members are capable of processing requests; however, response times range from 1.7 to 5.3 seconds, which is significantly slower than expected for `etcd`. 
+
+**Root Cause**
+
+- All three CCF control plane VMs are running on the same CCC host, `ip-10-129-29-61`. An inspection of this host reveals 32 logical CPUs and a load average of approximately 24–27, indicating a shared-host dependency.
+
+```bash
+root@ip-10-129-29-27:~# OS=/opt/ccc-installation/openstack-cli-admin
+root@ip-10-129-29-27:~# $OS server list --all-projects --name ccf-cluster-control-plane \
+  --long
++--------------------------------------+-----------------------------+--------+------------+-------------+----------------------------------+--------------------------+--------------------------+--------+-------------------+----------------------------------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+--------------------------+--------------------------------------------+----------------------------------+-------------+
+| ID                                   | Name                        | Status | Task State | Power State | Networks                         | Image Name               | Image ID                 | Flavor | Availability Zone | Host                                   | Properties                                                                                                                                                                                                                                     | Pinned Availability Zone | Scheduler Hints                            | Project ID                       | Host Status |
++--------------------------------------+-----------------------------+--------+------------+-------------+----------------------------------+--------------------------+--------------------------+--------+-------------------+----------------------------------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+--------------------------+--------------------------------------------+----------------------------------+-------------+
+| 19d198e1-9527-4d03-9751-474292075453 | ccf-cluster-control-plane-1 | ACTIVE | None       | Running     | ccf-cluster-mgmt=192.168.101.65  | N/A (booted from volume) | N/A (booted from volume) | c08m08 | nova              | ip-10-129-29-61.iopscloud.cloudera.com | ccf-cloudera-com_cc-id='', ccf-cloudera-com_managed='true', ccf-cloudera-com_managed-by='', ccf-cloudera-com_org='', ccf-cloudera-com_org-id='', ccf-cloudera-com_project='ccf-cluster', orgId='', orgName='', partnerId='', ssh_user='ubuntu' | None                     | group=eef2b031-1ad3-4d27-b321-c06cd0705167 | f0b1da5f58ae4342895b86800ed88feb | UP          |
+| 1f40a494-ec13-4f21-b228-f1d730a6f5e0 | ccf-cluster-control-plane-2 | ACTIVE | None       | Running     | ccf-cluster-mgmt=192.168.101.228 | N/A (booted from volume) | N/A (booted from volume) | c08m08 | nova              | ip-10-129-29-61.iopscloud.cloudera.com | ccf-cloudera-com_cc-id='', ccf-cloudera-com_managed='true', ccf-cloudera-com_managed-by='', ccf-cloudera-com_org='', ccf-cloudera-com_org-id='', ccf-cloudera-com_project='ccf-cluster', orgId='', orgName='', partnerId='', ssh_user='ubuntu' | None                     | group=eef2b031-1ad3-4d27-b321-c06cd0705167 | f0b1da5f58ae4342895b86800ed88feb | UP          |
+| d7fe1992-eab2-427a-a343-eaa4c8d93a76 | ccf-cluster-control-plane-3 | ACTIVE | None       | Running     | ccf-cluster-mgmt=192.168.101.172 | N/A (booted from volume) | N/A (booted from volume) | c08m08 | nova              | ip-10-129-29-61.iopscloud.cloudera.com | ccf-cloudera-com_cc-id='', ccf-cloudera-com_managed='true', ccf-cloudera-com_managed-by='', ccf-cloudera-com_org='', ccf-cloudera-com_org-id='', ccf-cloudera-com_project='ccf-cluster', orgId='', orgName='', partnerId='', ssh_user='ubuntu' | None                     | group=eef2b031-1ad3-4d27-b321-c06cd0705167 | f0b1da5f58ae4342895b86800ed88feb | UP          |
++--------------------------------------+-----------------------------+--------+------------+-------------+----------------------------------+--------------------------+--------------------------+--------+-------------------+----------------------------------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+--------------------------+--------------------------------------------+----------------------------------+-------------+
+```
+
+**Solution**
+
+```bash
+root@ip-10-129-29-27:~# $OS --os-compute-api-version 2.30 server migrate \
+  --live-migration \
+  --host ip-10-129-29-27.iopscloud.cloudera.com \
+  --wait \
+  1f40a494-ec13-4f21-b228-f1d730a6f5e0
+Progress: 99Complete, check success/failure by openstack server migration/event list/show
+root@ip-10-129-29-27:~# $OS --os-compute-api-version 2.30 server migrate \
+  --live-migration \
+  --host ip-10-129-30-253.iopscloud.cloudera.com \
+  --wait \
+  d7fe1992-eab2-427a-a343-eaa4c8d93a76  
+Progress: 90Complete, check success/failure by openstack server migration/event list/show
+root@ip-10-129-29-27:~# $OS server list --all-projects --name ccf-cluster-control-plane \
+  --long
++--------------------------------------+-----------------------------+--------+------------+-------------+----------------------------------+--------------------------+--------------------------+--------+-------------------+-----------------------------------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+--------------------------+--------------------------------------------+----------------------------------+-------------+
+| ID                                   | Name                        | Status | Task State | Power State | Networks                         | Image Name               | Image ID                 | Flavor | Availability Zone | Host                                    | Properties                                                                                                                                                                                                                                     | Pinned Availability Zone | Scheduler Hints                            | Project ID                       | Host Status |
++--------------------------------------+-----------------------------+--------+------------+-------------+----------------------------------+--------------------------+--------------------------+--------+-------------------+-----------------------------------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+--------------------------+--------------------------------------------+----------------------------------+-------------+
+| 19d198e1-9527-4d03-9751-474292075453 | ccf-cluster-control-plane-1 | ACTIVE | None       | Running     | ccf-cluster-mgmt=192.168.101.65  | N/A (booted from volume) | N/A (booted from volume) | c08m08 | nova              | ip-10-129-29-61.iopscloud.cloudera.com  | ccf-cloudera-com_cc-id='', ccf-cloudera-com_managed='true', ccf-cloudera-com_managed-by='', ccf-cloudera-com_org='', ccf-cloudera-com_org-id='', ccf-cloudera-com_project='ccf-cluster', orgId='', orgName='', partnerId='', ssh_user='ubuntu' | None                     | group=eef2b031-1ad3-4d27-b321-c06cd0705167 | f0b1da5f58ae4342895b86800ed88feb | UP          |
+| 1f40a494-ec13-4f21-b228-f1d730a6f5e0 | ccf-cluster-control-plane-2 | ACTIVE | None       | Running     | ccf-cluster-mgmt=192.168.101.228 | N/A (booted from volume) | N/A (booted from volume) | c08m08 | nova              | ip-10-129-29-27.iopscloud.cloudera.com  | ccf-cloudera-com_cc-id='', ccf-cloudera-com_managed='true', ccf-cloudera-com_managed-by='', ccf-cloudera-com_org='', ccf-cloudera-com_org-id='', ccf-cloudera-com_project='ccf-cluster', orgId='', orgName='', partnerId='', ssh_user='ubuntu' | None                     | group=eef2b031-1ad3-4d27-b321-c06cd0705167 | f0b1da5f58ae4342895b86800ed88feb | UP          |
+| d7fe1992-eab2-427a-a343-eaa4c8d93a76 | ccf-cluster-control-plane-3 | ACTIVE | None       | Running     | ccf-cluster-mgmt=192.168.101.172 | N/A (booted from volume) | N/A (booted from volume) | c08m08 | nova              | ip-10-129-30-253.iopscloud.cloudera.com | ccf-cloudera-com_cc-id='', ccf-cloudera-com_managed='true', ccf-cloudera-com_managed-by='', ccf-cloudera-com_org='', ccf-cloudera-com_org-id='', ccf-cloudera-com_project='ccf-cluster', orgId='', orgName='', partnerId='', ssh_user='ubuntu' | None                     | group=eef2b031-1ad3-4d27-b321-c06cd0705167 | f0b1da5f58ae4342895b86800ed88feb | UP          |
++--------------------------------------+-----------------------------+--------+------------+-------------+----------------------------------+--------------------------+--------------------------+--------+-------------------+-----------------------------------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+--------------------------+--------------------------------------------+----------------------------------+-------------+
+```
