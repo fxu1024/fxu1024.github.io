@@ -441,7 +441,7 @@ kubectl get nodes
 
 ## 3. Install Anywhere Cloud Console
 
-The following are the installation steps:
+- The AWC installation consists of the following steps:
 1. Configure kubectl access to your Kubernetes cluster and create the required authentication, bootstrap, and container registry secrets to prepare your environment for the Anywhere Cloud Console deployment.
 2. Import the Anywhere Cloud Console repository into your catalog to enable the application deployment.
 3. Create an application catalog in Cloudera Cloud Factory to organize applications from your repositories and control which versions are available to your projects.
@@ -466,7 +466,7 @@ kubectl create namespace awc-core
 | `TAIKUN_SECRET_KEY` | Robot user **`feng`** — credentials document |
 
 - Manually create secret `awc-taikun-secrets`.
-  - Note: MARKETPLACE_REGISTRIES="container.repository.cloudera.com/awc/cloudera/marketplace" must not be written as "container.repository.cloudera.com/awc/cloudera/awc-marketplace", because the final access URL is hardcoded as "container.repository.cloudera.com/awc/cloudera/marketplace/catalog:latest".
+  - Note: MARKETPLACE_REGISTRIES cannot be assigned the value `container.repository.cloudera.com/awc/cloudera/awc-marketplace`, because the final access URL is hardcoded as `container.repository.cloudera.com/awc/cloudera/marketplace/catalog:latest`.
 
 ```bash
 kubectl delete secret -n awc-core awc-taikun-secrets
@@ -476,8 +476,8 @@ kubectl create secret -n awc-core generic awc-taikun-secrets \
   --from-literal=MARKETPLACE_SYNC_INTERVAL="60" \
   --from-literal=TAIKUN_API_HOST="api.ccf.ecscloud.iopscloud.cloudera.com" \
   --from-literal=TAIKUN_PROJECT_ID="1" \
-  --from-literal=TAIKUN_ACCESS_KEY="ccf_hN2TPwxTfpkNNjS-pt_m" \
-  --from-literal=TAIKUN_SECRET_KEY="QhKsC8CwKv1//TgH2epYcv9SPAN+MR+xNz72jMNfTKc=" \
+  --from-literal=TAIKUN_ACCESS_KEY=<access key> \
+  --from-literal=TAIKUN_SECRET_KEY=<secret key> \
   --from-literal=TAIKUN_ACCOUNT_NAME="feng"
 ```
 
@@ -496,7 +496,7 @@ curl -u "$AWC_OCI_USERNAME:$AWC_OCI_PASSWORD" \
 
   kubectl create secret -n awc-core generic ldap-bootstrap-credentials \
     --from-literal=username=admin \
-    --from-literal=password=Cloudera#123
+    --from-literal=password=<password>
   ```
 
 ### 3.2 Import Anywhere Cloud Console repository
@@ -828,140 +828,3 @@ https://console.awc.ecscloud.iopscloud.cloudera.com
 
 ### issue 1. PredicateValidator: Forbidden name occurred
 
-- Errors
-  - When creating an Access Profile, the page displays the error: "PredicateValidator: Forbidden name occurred."
-
-  ```bash
-  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
-  kubectl logs -n tekton create-feng-awc-1-1-8pnrv-pull-kubevap-pod -c step-oras-pull
-  ```
-
-  ```text  
-  + cp /oci-credentials/.dockerconfigjson /tmp/config.json
-  + oras pull container.repository.cloudera.com/cloudera/taikun/taikun-kubevap:1.0.0-b6 --registry-config /tmp/config.json --output /workspace/output
-  Error: failed to resolve 1.0.0-b6: Get "https://container.repository.cloudera.com/v2/cloudera/taikun/taikun-kubevap/manifests/1.0.0-b6": dial tcp: lookup   container.repository.cloudera.com on 10.233.0.10:53: server misbehaving
-  ```
-
-- Root Cause
-  - Currently, CoreDNS has dedicated forwarding rules for internal CCC and CCF domain names, while all other domains are handled using `forward . /etc/resolv.conf`.
-
-  ```text  
-  root@ip-10-129-80-144:~# kubectl -n kube-system get svc coredns
-  NAME      TYPE        CLUSTER-IP    EXTERNAL-IP   PORT(S)         AGE
-  coredns   ClusterIP   10.233.0.10   <none>        53/UDP,53/TCP   6d16h
-
-
-  root@ip-10-129-29-27:~# kubectl -n taikun exec deployment/taikun-api -- curl -v --connect-timeout 5   https://container.repository.cloudera.com/v2/
-  
-  root@ip-10-129-80-144:~# kubectl -n taikun exec deployment/taikun-api -- \
-    dig @172.17.64.15 container.repository.cloudera.com. 
-  Server:   172.17.64.15
-  Address:  172.17.64.15:53
-  
-  Non-authoritative answer:
-  container.repository.cloudera.com canonical name = d-izotme8wu0.execute-api.us-west-2.amazonaws.com
-  Name: d-izotme8wu0.execute-api.us-west-2.amazonaws.com
-  Address: 16.146.229.189
-  Name: d-izotme8wu0.execute-api.us-west-2.amazonaws.com
-  Address: 44.255.229.88
-  Name: d-izotme8wu0.execute-api.us-west-2.amazonaws.com
-  Address: 32.186.2.72
-  
-  Non-authoritative answer:
-  container.repository.cloudera.com canonical name = d-izotme8wu0.execute-api.us-west-2.amazonaws.com
-  
-  root@ip-10-129-80-144:~# kubectl -n taikun exec deployment/openstack-web-client -- \
-    nslookup container.repository.cloudera.com. 10.233.0.10
-  Server:   10.233.0.10
-  Address:  10.233.0.10:53
-  
-  ** server can't find container.repository.cloudera.com.: REFUSED
-  
-  Non-authoritative answer:
-  container.repository.cloudera.com canonical name = d-izotme8wu0.execute-api.us-west-2.amazonaws.com
-  Name: d-izotme8wu0.execute-api.us-west-2.amazonaws.com
-  Address: 16.146.229.189
-  Name: d-izotme8wu0.execute-api.us-west-2.amazonaws.com
-  Address: 32.186.2.72
-  Name: d-izotme8wu0.execute-api.us-west-2.amazonaws.com
-  Address: 44.255.229.88
-  
-  command terminated with exit code 1
-  ```
-
-- Solution
-  - Add a separate server block, placed before the `.:53` block.
-
-  ```bash
-  kubectl -n kube-system get configmap coredns -o json |
-    jq '{
-      data: {
-        Corefile: (
-          "container.repository.cloudera.com:53 {\n" +
-          "    errors\n" +
-          "    cache 30\n" +
-          "    forward . 172.17.64.15 172.18.64.15\n" +
-          "}\n" +
-          .data.Corefile
-        )
-      }
-    }' |
-  kubectl -n kube-system patch configmap coredns \
-    --type merge --patch-file /dev/stdin
-  ```
-
-  - Verify:
-
-  ```bash
-  kubectl -n kube-system logs deployment/coredns --since=5m --tail=100
-  
-  kubectl -n taikun exec deployment/openstack-web-client -- \
-    nslookup container.repository.cloudera.com. 10.233.0.10
-  ```
-
-### issue 2. https://console.awc.ecscloud.iopscloud.cloudera.com/ cannot be opened
-
-- Errors
-  - https://console.awc.ecscloud.iopscloud.cloudera.com/ cannot be opened.
-  - `console.awc.ecscloud.iopscloud.cloudera.com` resolves to **`10.129.31.170`**.
-  - This floating IP is bound to the private VIP (**`192.168.101.214`**) of the Istio load balancer.
-  - Accessing the private VIP directly from an AWC worker node—using the console domain name as the Host/SNI—results in an **HTTP 302** response, redirecting to the Knox login page. This indicates that the path from the private VIP to the application is currently functional; note that the `-k` flag was used for this test, meaning **certificate trust was not verified**.
-  - Attempts to access `10.129.31.170:443` from the `.144` host result in a timeout.  
-
-- Root Cause
-  - The new floating IP has not yet been confirmed as added to the `allowed-address pairs` of the upstream cloud port.
-
-  ```text
-  root@ip-10-129-80-146:~# ip netns exec qrouter-ba7938d8-cdd1-482c-9f22-b6c21972be57 \
-    ip -br address
-  qg-e8e57845-a0@if119 UP             10.129.31.186/22 10.129.30.149/32 10.129.31.170/32 fe80::f816:3eff:fe0e:ac37/64 
-  ......
-
-  root@ip-10-129-80-146:~# ip netns exec qrouter-ba7938d8-cdd1-482c-9f22-b6c21972be57 \
-      ip link show qg-e8e57845-a0
-  3: qg-e8e57845-a0@if119: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9000 qdisc noqueue state UP mode DEFAULT group default qlen 1000
-      link/ether fa:16:3e:0e:ac:37 brd ff:ff:ff:ff:ff:ff link-netnsid 0
-  ```
-
-- Solution
-  - Permit the router's MAC address.
-
-  ```bash  
-  # Port feng-ccc1
-  openstack port set 0e680f62-5fcc-4a15-8ecb-d400b90533bc \
-    --allowed-address ip-address=10.129.31.186,mac-address=fa:16:3e:0e:ac:37 \
-    --allowed-address ip-address=10.129.30.149,mac-address=fa:16:3e:0e:ac:37 \
-    --allowed-address ip-address=10.129.31.170,mac-address=fa:16:3e:0e:ac:37
-  
-  # Port feng-ccc2
-  openstack port set d733a6bb-1dcf-4ddc-add7-b57a1bb155ac \
-    --allowed-address ip-address=10.129.31.186,mac-address=fa:16:3e:0e:ac:37 \
-    --allowed-address ip-address=10.129.30.149,mac-address=fa:16:3e:0e:ac:37 \
-    --allowed-address ip-address=10.129.31.170,mac-address=fa:16:3e:0e:ac:37
-
-  # Port feng-ccc3
-  openstack port set 49525635-6b38-4e73-9a17-7a7748e98ff6 \
-    --allowed-address ip-address=10.129.31.186,mac-address=fa:16:3e:0e:ac:37 \
-    --allowed-address ip-address=10.129.30.149,mac-address=fa:16:3e:0e:ac:37 \
-    --allowed-address ip-address=10.129.31.170,mac-address=fa:16:3e:0e:ac:37
-  ```

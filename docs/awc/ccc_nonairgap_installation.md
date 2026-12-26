@@ -1854,3 +1854,76 @@ kubectl -n openstack get daemonset nova-compute-default -o json |
 ```
 - Please see ["remove --use-fqdn setting"](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#37--modify-the-libvirt-values-for-nova-and-remove---use-fqdn-setting-during-the-reconcile_openstack-stage).
 
+
+## issue 4. Failed to import the required Python library
+
+**Errors**
+
+```text
+root@ip-10-129-29-27:/opt/ccc-installation# grep -RniE 'fatal:|FAILED!|UNREACHABLE!|Task failed|PLAY RECAP' logs/installer-runtime-log-20261211-030229.log
+
+6032:[Kubernetes Provisioning:stdout] fatal: [ip-10-129-29-27.iopscloud.cloudera.com]: FAILED! => {"changed": false, "msg": "Failed to import the required Python library (kubernetes) on ip-10-129-29-27.iopscloud.cloudera.com's Python /usr/bin/python3. Please read the module documentation and install it in the appropriate location. If the required library is installed, but Ansible is using the wrong Python interpreter, please consult the documentation on ansible_python_interpreter"}
+```
+
+**Root Cause**
+
+- The key is to ensure that the following commands can run successfully:
+
+```bash
+sudo /usr/bin/python3 -c \
+  "import kubernetes; print(kubernetes.__version__)"
+```
+
+**Solution**
+
+```bash
+sudo /usr/bin/python3 -m pip install \
+  --break-system-packages \
+  --ignore-installed \
+  --no-deps \
+  PyYAML
+
+# Then, execute the following again:
+sudo /usr/bin/python3 -m pip install \
+  --break-system-packages \
+  'kubernetes>=36.0.0,<37.0.0'
+```
+
+- Parameter list:
+  - --break-system-packages  Allows pip to modify a Python environment managed by the system
+  - --ignore-installed  Installs the package directly without attempting to uninstall any existing version
+  - --no-deps  Does not install or upgrade other dependency packages
+  - >=36.0.0,<37.0.0  Restricts the version range for the Kubernetes Client
+
+
+## issue 5. Intermittent timeouts during Helm repository login
+
+**Errors**
+
+```text
+ubuntu@ccf-cluster-control-plane-1:~$ for i in $(seq 1 10); do   curl --noproxy '*' -sS -o /dev/null     -w "attempt=$i HTTP=%{http_code} connect=%{time_connect}s TLS=%{time_appconnect}s\n"     --connect-timeout 10 --max-time 15     https://container.repository.cloudera.com/v2/; done
+curl: (28) Connection timed out after 10002 milliseconds
+attempt=1 HTTP=000 connect=0.000000s TLS=0.000000s
+curl: (28) Connection timed out after 10003 milliseconds
+attempt=2 HTTP=000 connect=0.000000s TLS=0.000000s
+attempt=3 HTTP=401 connect=0.030763s TLS=0.068843s
+attempt=4 HTTP=401 connect=0.033511s TLS=0.066643s
+attempt=5 HTTP=401 connect=0.031197s TLS=0.064827s
+attempt=6 HTTP=401 connect=0.031920s TLS=0.069029s
+curl: (28) Connection timed out after 10001 milliseconds
+attempt=7 HTTP=000 connect=0.000000s TLS=0.000000s
+attempt=8 HTTP=401 connect=0.031975s TLS=0.067551s
+attempt=9 HTTP=401 connect=0.030816s TLS=0.065290s
+attempt=10 HTTP=401 connect=0.031608s TLS=0.071907s
+```
+
+**Root Cause**
+
+- The MTU for the CCF tenant VXLAN network is configured as **8950**, while the underlying host network—which carries this VXLAN traffic—has an MTU of only **1500**. Larger TLS packets are being dropped on the return path from the router to `control-plane-1`, causing intermittent timeouts during Helm repository logins.
+
+**Solution**
+
+- Change **network_plugin_mtu** in `/opt/ccc-installation/config/inventory.ini` to **"1450"**.
+
+
+
