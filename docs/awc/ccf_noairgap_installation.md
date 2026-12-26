@@ -856,7 +856,7 @@ import sys, json
 data = json.load(sys.stdin)
 corefile = data["data"]["Corefile"]
 
-zone = "ccf.ecscloud.iopscloud.cloudera.com:53"
+zone = "ecscloud.iopscloud.cloudera.com:53"
 
 block = zone + """ {
     errors
@@ -1137,9 +1137,9 @@ kubectl -n taikun exec taikun-vault-0 -- vault status
 **Solution**
 
 - Check `/opt/ccc-installation/ccf/ccf-lcm/.secrets-vault-init.json` to retrieve the `unseal_keys_b64`.
+
 ```bash
 export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
-
 # Execute the following 3 times for each Pod, providing a different unseal key each time.
 kubectl -n taikun exec -it taikun-vault-0 -- vault operator unseal
 kubectl -n taikun exec -it taikun-vault-1 -- vault operator unseal
@@ -1178,7 +1178,6 @@ ccc.ecscloud.iopscloud.cloudera.com:53 {
     forward . 10.129.80.140
 }
 ```
-
 
 - Mount a public CA to the Cinder CSI controller:
 
@@ -1237,4 +1236,4 @@ Fatal glibc error: CPU does not support x86-64-v3
 
 **Solution**
 
-- Please see [rebuilding-nova-compute-pods](https://fxu1024.github.io/docs/awc/ccc_installation/#16-rebuilding-nova-compute-pods).
+- Please see [Modify the libvirt values for Nova and remove --use-fqdn setting during the reconcile_openstack stage](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#37--modify-the-libvirt-values-for-nova-and-remove---use-fqdn-setting-during-the-reconcile_openstack-stage).
