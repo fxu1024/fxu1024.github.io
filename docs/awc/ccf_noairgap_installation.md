@@ -1115,176 +1115,126 @@ openssl s_client \
 
 ### issue 1. Vault itself is in a "sealed" state
 
-- Errors
-  - The containers in all three Vault pods are running, but **Vault itself is in a "sealed" state**; consequently, the readiness probes fail, showing `0/1 Running`.
+**Errors**
 
-- Root Cause
-  - This indicates that Vault is **already initialized** and currently uses the manual Shamir unseal process; you will need any 3 of the 5 originally generated unseal keys to unseal each instance.
+- The containers in all three Vault pods are running, but **Vault itself is in a "sealed" state**; consequently, the readiness probes fail, showing `0/1 Running`.
 
-  ```bash
-  kubectl -n taikun exec taikun-vault-0 -- vault status
-  ```
+**Root Cause**
 
-  ```text
-  Seal Type       shamir
-  Initialized     true
-  Sealed          true
-  Total Shares    5
-  Threshold       3
-  Unseal Progress 0/3
-  Storage Type    raft
-  ```
+- This indicates that Vault is **already initialized** and currently uses the manual Shamir unseal process; you will need any 3 of the 5 originally generated unseal keys unseal each instance.
 
-- Solution
-  - Check `/opt/ccc-installation/ccf/ccf-lcm/.secrets-vault-init.json` to retrieve the `unseal_keys_b64`.
+```bash
+kubectl -n taikun exec taikun-vault-0 -- vault status
+# Seal Type       shamir
+# Initialized     true
+# Sealed          true
+# Total Shares    5
+# Threshold       3
+# Unseal Progress 0/3
+# Storage Type    raft
+```
 
-  ```bash
-  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
-  
-  # Execute the following 3 times for each Pod, providing a different unseal key each time.
-  kubectl -n taikun exec -it taikun-vault-0 -- vault operator unseal
-  kubectl -n taikun exec -it taikun-vault-1 -- vault operator unseal
-  kubectl -n taikun exec -it taikun-vault-2 -- vault operator unseal
-  ```
+**Solution**
 
-### issue 2. HTTP access denied: user 'taikun' - invalid credentials
+- Check `/opt/ccc-installation/ccf/ccf-lcm/.secrets-vault-init.json` to retrieve the `unseal_keys_b64`.
+```bash
+export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
 
-- Errors
-  - RabbitMQ has started on `rabbitmq-0`, but the readiness probe is receiving an HTTP 401 error when accessing the management API. The RabbitMQ logs provide further clarification:
+# Execute the following 3 times for each Pod, providing a different unseal key each time.
+kubectl -n taikun exec -it taikun-vault-0 -- vault operator unseal
+kubectl -n taikun exec -it taikun-vault-1 -- vault operator unseal
+kubectl -n taikun exec -it taikun-vault-2 -- vault operator unseal
+```
 
-  ```text  
-  HTTP access denied: user 'taikun' - invalid credentials
-  ```
-- Root Cause
-  - The node hosting CoreDNS uses two upstream DNS servers: 10.129.80.140, which can resolve internal Nova domain names, and 172.17.64.15, which returns NXDOMAIN.
+## issue 2. Keystone DNS resolution failed
 
-- Solution
-  - First, back up the current CoreDNS ConfigMap, then update the `Corefile` using `kubectl patch`.
+**Errors**
 
-  ```bash
-  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
-  
-  kubectl -n kube-system get configmap coredns -o yaml \
-    > /tmp/csk-coredns-before-20261202.yaml
-  
-  kubectl -n kube-system patch configmap coredns --type=merge -p '{
-    "data": {
-      "Corefile": "ccc.ecscloud.iopscloud.cloudera.com:53 {\n    errors\n    cache 30\n    forward . 10.129.80.140\n}\n.:53 {\n    errors\n    health {\n        lameduck 10s\n      }\n    ready\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\n        pods insecure\n        fallthrough in-addr.arpa ip6.arpa\n        ttl 30\n    }\n      prometheus 0.0.0.0:9153\n    forward . /etc/resolv.conf\n    cache 30\n    loop\n    reload\n    loadbalance\n}"
+```text
+root@ip-10-129-29-27:/opt/ccc-installation/ccf/ccf-lcm# kubectl get pod -n kube-system|grep -vi running
+NAME                                                     READY   STATUS             RESTARTS        AGE
+openstack-cinder-csi-controllerplugin-6ff5444d57-772zw   1/6     CrashLoopBackOff   86 (34s ago)    71m
+openstack-cloud-controller-manager-6x6rz                 0/1     CrashLoopBackOff   7 (103s ago)    12m
+openstack-cloud-controller-manager-sd72l                 0/1     CrashLoopBackOff   7 (79s ago)     12m
+openstack-cloud-controller-manager-wrggd                 0/1     CrashLoopBackOff   7 (108s ago)    12m
+```
+
+**Root Cause**
+
+- Errors from the pod `openstack-cloud-controller-manager-xxxx`: lookup keystone.ccc.ecscloud.iopscloud.cloudera.com on 169.254.25.10:53: no such host.
+- Errors from the pod `openstack-cinder-csi-controllerplugin-xxxx`: failed to read and parse /etc/kubernetes/external-openstack-cacert.pem certificate: no such file or directory.
+
+**Solution**
+
+- In the `kube-system/nodelocaldns` ConfigMap within the CCF cluster, add the following to the Corefile:
+
+```text
+ccc.ecscloud.iopscloud.cloudera.com:53 {
+    errors
+    cache 30
+    reload
+    loop
+    bind 169.254.25.10
+    forward . 10.129.80.140
+}
+```
+
+
+- Mount a public CA to the Cinder CSI controller:
+
+```bash
+kubectl --kubeconfig /etc/kubernetes/admin.conf \
+  -n kube-system patch deployment openstack-cinder-csi-controllerplugin \
+  --type=strategic \
+  -p '{
+    "spec": {
+      "template": {
+        "spec": {
+          "volumes": [
+            {
+              "name": "openstack-ca-cert",
+              "secret": {
+                "secretName": "openstack-ca-cert"
+              }
+            }
+          ],
+          "containers": [
+            {
+              "name": "cinder-csi-plugin",
+              "volumeMounts": [
+                {
+                  "name": "openstack-ca-cert",
+                  "mountPath": "/etc/kubernetes/external-openstack-cacert.pem",
+                  "subPath": "ca.crt",
+                  "readOnly": true
+                }
+              ]
+            }
+          ]
+        }
+      }
     }
   }'
-  ```
-  
-  The following passage has been added at the beginning:
-  
-  ```text
-  ccc.ecscloud.iopscloud.cloudera.com:53 {
-      errors
-      cache 30
-      forward . 10.129.80.140
-  }
-  ```
+```
 
-### issue 3. failed to verify certificate: x509: certificate signed by unknown authority
+### issue 3. CPU does not support x86-64-v3
 
-- Errors
-  - When `taikun-api` calls Keystone to obtain an authentication token, it does not trust Keystone’s self-signed certificate. Consequently, CCF is unable to retrieve OpenStack projects and regions, rendering the corresponding drop-down menus on the CCF UI non-functional.
+**Errors**
 
-  ```bash
-  kubectl -n taikun logs \
-    -l app=taikun-api \
-    --since=3h \
-    --max-log-requests=10 |
-    grep -E 'OpenStack API error|certificate signed by unknown authority'
-  ```
+- The HelmRelease `percona-pg-operator` failed to run.
 
-  ```text
-  [03:21:32 ERR] OpenStack API error: Post "https://keystone.ccc.ecscloud.iopscloud.cloudera.com/v3/auth/tokens": tls: failed to verify certificate: x509: certificate signed by unknown authority
-  ```
+```bash
+kubectl -n pg-operator logs percona-pg-operator-84b8f69d99-qjr5v
+```
 
-- Root Cause
-  - `taikun-ca-bundle` did not originally include the Keystone certificate for CCC.
+```text
+Fatal glibc error: CPU does not support x86-64-v3
+```  
 
-- Solution
-  - Create a Secret containing the CCC certificate and add the `trust-manager` label:
+**Root Cause**
 
-  ```bash
-  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
-  
-  kubectl -n cert-manager create secret generic ccc-keystone-ca-bundle \
-    --from-file=tls.crt=/opt/ccc-installation/tls/ccc/ccc-wildcard.crt \
-    --dry-run=client -o json |
-    jq '.metadata.labels={"ccf.cloudera.com/ca-bundle":"true"}' |
-    kubectl apply -f -
-  ```
+- The current `cpu_models` for Nova Compute need to be changed to `Haswell-noTSX-IBRS`.
 
-  - trust-manager automatically updates the bundle; verification is performed as follows:
+**Solution**
 
-  ```bash
-  kubectl -n taikun get configmap taikun-ca-bundle -o json |
-    jq -j '.data["ca-certificates.crt"]' |
-    openssl verify \
-      -no-CApath \
-      -no-CAstore \
-      -CAfile /dev/stdin \
-      -verify_hostname keystone.ccc.ecscloud.iopscloud.cloudera.com \
-      /opt/ccc-installation/tls/ccc/ccc-wildcard.crt
-  ```
-  
-  ```text
-  /opt/ccc-installation/tls/ccc/ccc-wildcard.crt: OK
-  ```
-
-  - Perform a rolling restart of the clients and wait for the updates to complete:
-
-  ```bash
-  kubectl -n taikun rollout restart deployment/openstack-web-client
-  kubectl -n taikun rollout status deployment/openstack-web-client --timeout=120s
-  ```
-
-### issue 4. CPU does not support x86-64-v3
-
-- Errors
-  - The HelmRelease `percona-pg-operator` failed to run.
-
-  ```bash
-  kubectl -n pg-operator logs percona-pg-operator-84b8f69d99-qjr5v
-  ```
-
-  ```text
-  Fatal glibc error: CPU does not support x86-64-v3
-  ```  
-
-- Root Cause
-  - The current `cpu_models` for Nova Compute need to be changed to `Haswell-noTSX-IBRS`.
-
-- Solution
-  - Please see [rebuilding-nova-compute-pods](https://fxu1024.github.io/docs/awc/ccc_installation/#16-rebuilding-nova-compute-pods).
-
-
-### issue 5. The remote certificate is invalid because of errors in the certificate chain: UntrustedRoot 
-
-- Errors
-  - The pod `taikun-alert-poller` logs show an error: The remote certificate is invalid because of errors in the certificate chain: UntrustedRoot
-
-- Root Cause
-  - The rules above indicate that Kyverno matches the following two types of Pods:
-  1. Pods that carry the label `ccf.cloudera.com/inject-ca: "true"` (namespace labels are not considered).
-  2. Pods in the `tekton` namespace that carry the label `app.kubernetes.io/managed-by: tekton-pipelines`.
-
-  ```bash
-  root@ip-10-129-80-144:~# kubectl get clusterpolicy inject-ca-bundle -o jsonpath='{range .spec.rules[*]}{.name}{"\n"}{.match}{"\n\n"}{end}'
-  inject-ca-bundle
-  {"any":[{"resources":{"kinds":["Pod"],"selector":{"matchLabels":{"ccf.cloudera.com/inject-ca":"true"}}}},{"resources":{"kinds":["Pod"],"namespaces":["tekton"],"selector":{"  matchLabels":{"app.kubernetes.io/managed-by":"tekton-pipelines"}}}}]}
-  ```
-
-- Solution
-  - Configure Ingress to use an issuer already trusted by the bundle. The easiest approach is to use the existing `eksproxy-ca-issuer`, as its CA is already included in the trust store.
-
-  ```bash
-  for i in hub taikun-api taikun-console taikun-ui; do
-    kubectl -n taikun annotate ingress $i cert-manager.io/cluster-issuer=eksproxy-ca-issuer --overwrite
-  done
-  kubectl -n tekton-pipelines annotate ingress tekton-dashboard cert-manager.io/cluster-issuer=eksproxy-ca-issuer --overwrite
-  kubectl -n taikun delete certificaterequest --all
-  kubectl get certificate -A
-  ```
+- Please see [rebuilding-nova-compute-pods](https://fxu1024.github.io/docs/awc/ccc_installation/#16-rebuilding-nova-compute-pods).

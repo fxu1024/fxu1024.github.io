@@ -1890,10 +1890,10 @@ sudo /usr/bin/python3 -m pip install \
 ```
 
 - Parameter list:
-  - --break-system-packages  Allows pip to modify a Python environment managed by the system
-  - --ignore-installed  Installs the package directly without attempting to uninstall any existing version
-  - --no-deps  Does not install or upgrade other dependency packages
-  - >=36.0.0,<37.0.0  Restricts the version range for the Kubernetes Client
+  - `--break-system-packages`: Allows pip to modify a Python environment managed by the system
+  - `--ignore-installed`: Installs the package directly without attempting to uninstall any existing version
+  - `--no-deps`: Does not install or upgrade other dependency packages
+  - `>=36.0.0,<37.0.0`: Restricts the version range for the Kubernetes Client
 
 
 ## issue 5. Intermittent timeouts during Helm repository login
@@ -1923,7 +1923,8 @@ attempt=10 HTTP=401 connect=0.031608s TLS=0.071907s
 
 **Solution**
 
-- Change **network_plugin_mtu** in `/opt/ccc-installation/config/inventory.ini` to **"1450"**.
+- Change **network_plugin_mtu** in `/opt/ccc-installation/config/inventory.ini` from **"8950"** to **"1450"**.
+
 
 
 
