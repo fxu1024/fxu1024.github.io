@@ -16,11 +16,12 @@ grand_parent: Anywhere Cloud
 
 ## Openstack Command List
 
+- 完整命令参考：[OpenStackClient 官方命令列表](https://docs.openstack.org/python-openstackclient/latest/cli/command-list.html)。
+- 后面的 `<VM_ID>`、`<PROJECT_ID>` 等请替换成实际 ID。不同 OpenStack 客户端版本支持的参数可能略有差异，可使用 `$OS help <命令>` 查看本环境的帮助。
+
 ```bash
 OS=/opt/ccc-installation/openstack-cli-admin
 ```
-
-后面的 `<VM_ID>`、`<PROJECT_ID>` 等请替换成实际 ID。不同 OpenStack 客户端版本支持的参数可能略有差异，可使用 `$OS help <命令>` 查看本环境的帮助。
 
 ### 1. 虚拟机（Nova）
 
@@ -64,9 +65,10 @@ $OS server reboot --hard <VM_ID>
 
 # 删除并等待完成
 $OS server delete --wait <VM_ID>
+
+# 删除前应确认虚拟机归属和卷的 `delete_on_termination` 配置；删除 VM 不一定会删除启动卷。
 ```
 
-删除前应确认虚拟机归属和卷的 `delete_on_termination` 配置；删除 VM 不一定会删除启动卷。
 
 ### 2. 计算服务和宿主机
 
@@ -117,25 +119,16 @@ $OS port list --project <PROJECT_ID> --long
 
 # 查看某个网络中的端口
 $OS port list --network <NETWORK_ID>
-```
 
-浮动 IP：
-
-```bash
+# 浮动 IP：
 $OS floating ip list
 $OS floating ip show <FLOATING_IP_ID>
-```
 
-例如查看之前发现的 bastion 浮动 IP：
-
-```bash
+# 例如查看之前发现的 bastion 浮动 IP：
 $OS floating ip show 59415816-ea33-4871-b467-b1600b645b35 \
   -c floating_ip_address -c port_id -f json
-```
 
-安全组：
-
-```bash
+# 安全组：
 $OS security group list
 $OS security group show <SECURITY_GROUP_ID>
 $OS security group rule list <SECURITY_GROUP_ID>
@@ -159,19 +152,15 @@ $OS volume snapshot show <SNAPSHOT_ID>
 
 # 查看卷服务
 $OS volume service list
-```
 
-挂载与卸载：
-
-```bash
 # 挂载卷到虚拟机
 $OS server add volume <VM_ID> <VOLUME_ID>
 
 # 从虚拟机卸载卷
 $OS server remove volume <VM_ID> <VOLUME_ID>
-```
 
-对于 `in-use` 的卷，先用 `volume show` 确认附件和实际使用情况，再决定是否卸载；不要仅通过修改数据库状态清理附件。
+# 对于 `in-use` 的卷，先用 `volume show` 确认附件和实际使用情况，再决定是否卸载；不要仅通过修改数据库状态清理附件。
+```
 
 ### 5. 镜像、规格和项目
 
@@ -215,8 +204,6 @@ $OS help server event
 $OS help port list
 $OS help volume show
 ```
-
-完整命令参考：[OpenStackClient 官方命令列表](https://docs.openstack.org/python-openstackclient/latest/cli/command-list.html)。
 
 
 
