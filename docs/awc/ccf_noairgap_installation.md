@@ -1100,11 +1100,11 @@ openssl s_client \
 
 - Extract credential from secret `tekton-dashboard-basic-auth-cred`.
 
-  ```bash
-  export KUBECONFIG=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
-  kubectl get secret tekton-dashboard-basic-auth-cred -n tekton -o json \
-    | jq -r '.data | to_entries[] | "\(.key): \(.value | @base64d)"'
-  ```
+```bash
+export KUBECONFIG=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
+kubectl get secret tekton-dashboard-basic-auth-cred -n tekton -o json \
+  | jq -r '.data | to_entries[] | "\(.key): \(.value | @base64d)"'
+```
 
 - log in [https://tekton.ccf.ecscloud.iopscloud.cloudera.com](https://tekton.ccf.ecscloud.iopscloud.cloudera.com).
 
@@ -1139,14 +1139,14 @@ kubectl -n taikun exec taikun-vault-0 -- vault status
 - Check `/opt/ccc-installation/ccf/ccf-lcm/.secrets-vault-init.json` to retrieve the `unseal_keys_b64`.
 
 ```bash
-export KUBECONFIG=/opt/ccc-installation/ccf/ccf-kubeconfig.yaml
+export KUBECONFIG=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconf
 # Execute the following 3 times for each Pod, providing a different unseal key each time.
 kubectl -n taikun exec -it taikun-vault-0 -- vault operator unseal
 kubectl -n taikun exec -it taikun-vault-1 -- vault operator unseal
 kubectl -n taikun exec -it taikun-vault-2 -- vault operator unseal
 ```
 
-## issue 2. Keystone DNS resolution failed
+### issue 2. Keystone DNS resolution failed
 
 **Errors**
 

@@ -1925,5 +1925,29 @@ attempt=10 HTTP=401 connect=0.031608s TLS=0.071907s
 - Change **network_plugin_mtu** in `/opt/ccc-installation/config/inventory.ini` from **"8950"** to **"1450"**.
 
 
+## issue 6. pod nova-conductor is running but not healthy
 
+**Errors**
 
+```console
+root@ip-10-129-29-27:~# sudo kubectl --kubeconfig /etc/kubernetes/admin.conf get pod -A|grep nova-conductor
+openstack          nova-conductor-0                                                  0/1     Running     774 (5m26s ago)   15d
+openstack          nova-conductor-1                                                  1/1     Running     774 (4m18s ago)   15d
+openstack          nova-conductor-2                                                  0/1     Running     2 (41m ago)       10h
+openstack          nova-conductor-3                                                  0/1     Running     171 (4h51m ago)   15d
+openstack          nova-conductor-4                                                  1/1     Running     774 (3m51s ago)   15d
+```
+
+**Root Cause**
+
+- Six fixed-name queues used only by the conductor health probe were broken. Each had no leader, so they couldn't take messages. An example is `reply_nova-conductor-3:health-probe-readiness:1`. The failure went like this:
+1. The probe pings the conductor and waits for the answer on that queue.
+2. The conductor tries to send the answer there, but a queue with no leader never confirms it. While it waits, it blocks its own connection, so no heartbeats go out.
+3. After about 3 minutes RabbitMQ closes the connection. That's where the Server unexpectedly closed connection errors came from.
+4. The probe never gets an answer, times out, and the pod is marked not ready or restarted.
+
+- Only conductor was affected, the connections dropped at almost exactly 3 minutes, and which pods were unhealthy matched which probe queues were broken. 
+
+**Solution**
+
+- Deleted the 6 broken queues. They only serve the probes, and the probes recreated them immediately. All of them now have a leader. This is what fixed it.

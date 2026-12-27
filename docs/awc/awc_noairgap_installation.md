@@ -299,7 +299,14 @@ Name as `default`).
 
 ![](../../assets/images/awc/ccf027.png)
 
-- During the `kubernetes-install` phase, it is necessary to add `allowed_address_pairs` rules for the new router `feng-awc-2-1`.
+- Tekton task `create-feng-awc-2-1-jhhcg-bootstrap` got stuck at the following errors. it is necessary to add `allowed_address_pairs` rules for the new router `feng-awc-2-1`.
+
+```console
+PLAY [Host connection check] ***************************************************
+
+TASK [Wait for SSH to be available] ********************************************
+Terminated                 timeout 5m ansible-playbook -b -i ../bastion_hosts.yml -i ../hosts.yml -u ubuntu wait-for-servers.yml $LIMIT_HOSTS     
+```
 
 - Verify the status of tekton pipelineruns and taskruns.
 
@@ -328,7 +335,7 @@ kubectl get jobs,pods -A | grep -Ei 'feng-awc|app.*install'
 # tekton             pod/create-feng-awc-2-1-jhhcg-vault-sign-pod                    0/2     Completed   0                14h
 ```
 
-### 2.9 Permit the router’s MAC address during the `kubernetes-install` phase
+### 2.9 Permit the router’s MAC address during the `bootstrap` phase
 
 - Get the router ID.
 
@@ -822,5 +829,4 @@ https://console.awc.ecscloud.iopscloud.cloudera.com
 
 ## 4. Troubleshooting Reference
 
-### issue 1. PredicateValidator: Forbidden name occurred
 
