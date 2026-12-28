@@ -1951,3 +1951,102 @@ openstack          nova-conductor-4                                             
 **Solution**
 
 - Deleted the 6 broken queues. They only serve the probes, and the probes recreated them immediately. All of them now have a leader. This is what fixed it.
+
+**1. Identify queues that lack a leader**
+
+```bash
+# Queues marked with `NO-LEADER` in the output are considered "bad" queues—specifically, those where all three members are followers.
+KK="sudo kubectl --kubeconfig /etc/kubernetes/admin.conf -n openstack"
+E="$KK exec openstack-rabbitmq-rabbitmq-0 -c rabbitmq --"
+
+for q in $($E rabbitmqctl -q list_queues -p nova name 2>/dev/null | grep -E "^reply_nova-conductor"); do
+  $E rabbitmq-queues -q quorum_status "$q" --vhost nova --formatter json 2>&1 \
+    | grep -q '"Raft State":"leader"' || echo "NO-LEADER $q"
+done
+```
+
+**2. Delete one by one**
+
+```bash
+# Upon success, it will output `Queue was successfully deleted with 0 ready messages`.
+for q in \
+  "reply_nova-conductor-0:health-probe-liveness:1" \
+  "reply_nova-conductor-0:health-probe-readiness:1" \
+  "reply_nova-conductor-1:health-probe-liveness:1" \
+  "reply_nova-conductor-2:health-probe-readiness:1" \
+  "reply_nova-conductor-3:health-probe-readiness:1" \
+  "reply_nova-conductor-4:health-probe-liveness:1"; do
+  $E rabbitmqctl delete_queue -p nova "$q" -t 60
+done
+```
+
+**3. Verify that the reconstructed queue has a leader**
+
+```bash
+# The probe will automatically rebuild these queues the next time it runs (within a maximum of approximately 90 seconds), after which you can verify them as follows:
+$E rabbitmq-queues quorum_status "reply_nova-conductor-3:health-probe-readiness:1" --vhost nova
+```
+
+- Seeing one member as `leader` and two as `followers` indicates that recovery is complete.
+
+
+## issue 7. no space left on device
+
+**Errors**
+
+```console
+kubectl get pod -A|grep -vi running |grep -vi complete
+NAMESPACE          NAME                                                              READY   STATUS             RESTARTS          AGE
+monitoring         kube-prometheus-stack-prometheus-node-exporter-qb4gl              0/1     CrashLoopBackOff   119 (118s ago)    11d
+openstack          libvirt-libvirt-default-ppgfv                                     1/2     CrashLoopBackOff   101 (108s ago)    11d
+```
+
+- The two Pods failed for the same immediate reason: both were located on node `10.129.29.61`, and a bind mount operation during container startup returned the error **"no space left on device."**
+
+**Root Cause**
+
+- A large number of redundant mounts have been identified, with their origin traced back to this `libvirt` Pod:
+  - In the host's mount table, the Pod's `projected` service-account directory appears **32,768 times**.
+  - The host's `/run/secrets/kubernetes.io/serviceaccount` directory also appears **32,768 times**.
+  - Spot checks reveal that these redundant entries belong to the same `tmpfs` instance and the same shared propagation group, `shared:996`.
+  - The `libvirt-exporter` mounts the host's `/run` directory into the container using `Bidirectional` propagation. Since the service-account directory is located under `/var/run`  —which typically points to `/run` —  this creates a loop in the mount propagation, leading to repeated replication.
+
+- In the `openstack/libvirt` HelmRelease, the `spec.values.libvirt.extraContainers` configuration for `libvirt-exporter` explicitly includes:
+
+```yaml
+volumeMounts:
+- name: run
+mountPath: /run
+mountPropagation: Bidirectional
+```
+
+- This aligns closely with the recursive propagation of service-account mounts under the host's `/run` directory.
+
+**Solution**
+
+- Remove `mountPropagation: Bidirectional` from the exporter configuration.
+
+```bash
+kubectl -n openstack patch helmrelease libvirt --type=json \
+  -p '[
+    {"op":"test","path":"/metadata/resourceVersion","value":"6664233"},
+    {"op":"test","path":"/spec/values/libvirt/extraContainers/0/name","value":"libvirt-exporter"},
+    {"op":"test","path":"/spec/values/libvirt/extraContainers/0/volumeMounts/0/mountPropagation","value":"Bidirectional"},
+    {"op":"remove","path":"/spec/values/libvirt/extraContainers/0/volumeMounts/0/mountPropagation"}
+  ]'
+```
+
+- The first three `test` operations verify that the resource version, container name, and original values ​​match expectations; if any of these do not match, the patch will not be executed. This changes the configuration from:
+
+```yaml
+mountPath: /run
+name: run
+mountPropagation: Bidirectional
+```
+
+to:
+
+```yaml
+mountPath: /run
+name: run
+```

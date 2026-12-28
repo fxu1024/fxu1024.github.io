@@ -1289,3 +1289,222 @@ root@ip-10-129-29-27:~# $OS server list --all-projects --name ccf-cluster-contro
 | d7fe1992-eab2-427a-a343-eaa4c8d93a76 | ccf-cluster-control-plane-3 | ACTIVE | None       | Running     | ccf-cluster-mgmt=192.168.101.172 | N/A (booted from volume) | N/A (booted from volume) | c08m08 | nova              | ip-10-129-30-253.iopscloud.cloudera.com | ccf-cloudera-com_cc-id='', ccf-cloudera-com_managed='true', ccf-cloudera-com_managed-by='', ccf-cloudera-com_org='', ccf-cloudera-com_org-id='', ccf-cloudera-com_project='ccf-cluster', orgId='', orgName='', partnerId='', ssh_user='ubuntu' | None                     | group=eef2b031-1ad3-4d27-b321-c06cd0705167 | f0b1da5f58ae4342895b86800ed88feb | UP          |
 +--------------------------------------+-----------------------------+--------+------------+-------------+----------------------------------+--------------------------+--------------------------+--------+-------------------+-----------------------------------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+--------------------------+--------------------------------------------+----------------------------------+-------------+
 ```
+
+### issue 5. 3 node(s) had untolerated taint(s)
+
+**Errors** 
+
+- Job `create-feng-awc-2-1-7vsl4-pull-terraform-templates` has 0 available node for scheduling.
+
+```console
+Warning  FailedScheduling  13m (x2 over 18m)  default-scheduler  0/6 nodes are available: 3 node(s) didn't match pod affinity rules, 3 node(s) had untolerated taint(s). no new claims to deallocate, preemption: 0/6 nodes are available: 6 Preemption is not helpful for scheduling. 
+```
+
+**Root Cause**
+
+- All 3 Control Plane nodes have been configured with a `NoSchedule` type taint.
+
+```bash
+kubectl get nodes -o custom-columns='NAME:.metadata.name,TAINTS:.spec.taints'
+NAME                          TAINTS
+ccf-cluster-control-plane-1   [map[effect:NoSchedule key:node-role.kubernetes.io/master] map[effect:NoSchedule key:node-role.kubernetes.io/control-plane]]
+ccf-cluster-control-plane-2   [map[effect:NoSchedule key:node-role.kubernetes.io/master] map[effect:NoSchedule key:node-role.kubernetes.io/control-plane]]
+ccf-cluster-control-plane-3   [map[effect:NoSchedule key:node-role.kubernetes.io/master] map[effect:NoSchedule key:node-role.kubernetes.io/control-plane]]
+ccf-cluster-worker-1          <none>
+ccf-cluster-worker-2          <none>
+ccf-cluster-worker-3          <none>
+```
+
+**Solution**
+
+- Enable all 6 nodes to run regular Pods by removing all taints.
+
+```bash
+for node in ccf-cluster-control-plane-{1..3}; do
+  kubectl taint nodes "$node" \
+    node-role.kubernetes.io/control-plane:NoSchedule-
+done
+
+for node in ccf-cluster-control-plane-{1..3}; do
+  kubectl taint nodes "$node" \
+    node-role.kubernetes.io/master:NoSchedule-
+done
+```
+
+- Verify the final taints.
+
+```bash
+kubectl get nodes -o custom-columns='NAME:.metadata.name,TAINTS:.spec.taints'
+NAME                          TAINTS
+ccf-cluster-control-plane-1   <none>
+ccf-cluster-control-plane-2   <none>
+ccf-cluster-control-plane-3   <none>
+ccf-cluster-worker-1          <none>
+ccf-cluster-worker-2          <none>
+ccf-cluster-worker-3          <none>
+```
+
+### issue 6. Cannot uninstall now, operation in progress
+
+**Errors** 
+
+- The CCF UI persistently displays an AWC cluster that cannot be uninstalled; attempting to uninstall it results in an "operation in progress" message. However, there is no `feng-awc` Helm release within the AWC cluster, nor are there any active installation or uninstallation jobs. Since CCF retains this application record, the application status shown in the UI is inconsistent with the actual state in Helm.
+
+```text
+User authentication succeeded
+POST /api/v1/projectapp/uninstall/4
+400 Cannot uninstall now, operation in progress.
+```
+
+**Root Cause**
+
+- The database status is `Failed`, but the uninstallation check only permits `Failure`.
+
+- AWC allows only the following statuses to proceed with the uninstallation process:
+
+```text
+Ready, Failure, Pending, Cancelled
+```
+
+**Solution**
+
+- First, locate the primary database:
+
+```bash
+export CCF_KUBECONFIG=/opt/ccc-installation/ccf/ccf-lcm/.kubernetes-install/kubeconfig
+
+for pod in $(kubectl --kubeconfig "$CCF_KUBECONFIG" -n taikun \
+  get pods -o name | grep 'taikun-db-pg-db-taikun-db-'); do
+  printf '%s: ' "$pod"
+  kubectl --kubeconfig "$CCF_KUBECONFIG" -n taikun \
+    exec "$pod" -c database -- \
+    psql -U postgres -d taikun -Atc \
+    'SELECT pg_is_in_recovery();'
+done
+```
+
+- The database instance with an output of `f` is the primary instance. Once connected to the primary instance, first verify the records:
+
+```sql
+SELECT "Id", "Name", "Namespace", "ProjectId", "Status", "IsLocked"
+FROM "ProjectApps"
+WHERE "Id" = 4;
+```
+
+- Once you have confirmed that it is still `feng-awc` and the status remains `Failed`—and verified that no new installation or uninstallation processes are underway—you may proceed with a conditional update:
+
+```sql
+BEGIN;
+
+UPDATE "ProjectApps"
+SET "Status" = 'Failure'
+WHERE "Id" = 4
+  AND "Name" = 'feng-awc'
+  AND "Namespace" = 'awc-core'
+  AND "ProjectId" = 1
+  AND "Status" = 'Failed'
+  AND "IsLocked" = false
+RETURNING "Id", "Name", "Status", "IsLocked";
+
+-- After returning exactly one expected record:
+COMMIT;
+```
+
+### issue 7. openbao kubernetes auth failed
+
+**Errors** 
+
+- All three `ccf-artifact-tracker` pods show the same error:
+
+```bash
+export KUBECONFIG="$HOME/.kube/ccf.conf"
+
+kubectl -n taikun logs ccf-artifact-tracker-29971530-828jk
+kubectl -n taikun logs ccf-artifact-tracker-29971530-sqrft
+kubectl -n taikun logs ccf-artifact-tracker-29971530-zlf8k
+```
+
+```text
+openbao kubernetes auth failed
+(mount=kubernetes role=ccf-artifact-tracker): context deadline exceeded
+```
+
+**Root Cause**
+
+- All three `ccf-openbao` pods show as `Running`, but the endpoint for `ccf-openbao-active` is `<none>`.
+
+```bash
+kubectl -n taikun exec ccf-openbao-0 -c openbao -- bao status
+kubectl -n taikun exec ccf-openbao-1 -c openbao -- bao status
+kubectl -n taikun exec ccf-openbao-2 -c openbao -- bao status
+```
+
+- All three examples show that:
+
+```text
+Sealed     false
+HA Mode    standby
+```
+
+- So, at that time, although the OpenBao process was running and was not in a "sealed" state, there was **no active instance**.
+
+**Solution**
+
+- You can delete the Pods one by one in the order **0 → 1 → 2**. The StatefulSet will automatically recreate them, allowing OpenBao to re-establish its database connection. First, check the status of the current primary database and OpenBao:
+
+```bash
+export KUBECONFIG="$HOME/.kube/ccf.conf"
+NS=taikun
+
+kubectl -n "$NS" get endpoints \
+  openbao-db-pg-db-ha ccf-openbao-active
+
+kubectl -n "$NS" get pods -o wide | grep -E 'ccf-openbao-[0-2]|openbao-db-pg-db-openbao-db'
+```
+
+- After confirming that the primary database is still `v62w-0` and in a writable state, restart the first instance:
+
+```bash
+kubectl -n "$NS" exec openbao-db-pg-db-openbao-db-v62w-0 \
+  -c database -- psql -U postgres -d postgres \
+  -c "select pg_is_in_recovery(), current_setting('transaction_read_only');"
+```
+
+- The result should be `false` and `off`. Then execute:
+
+```bash
+kubectl -n "$NS" delete pod ccf-openbao-0
+
+kubectl -n "$NS" wait \
+  --for=condition=Ready pod/ccf-openbao-0 \
+  --timeout=180s
+
+kubectl -n "$NS" exec ccf-openbao-0 -c openbao -- bao status
+kubectl -n "$NS" get endpoints ccf-openbao-active
+kubectl -n "$NS" logs ccf-openbao-0 -c openbao --since=3m --tail=30
+```
+
+- Once you have confirmed that an active instance is present and that the logs no longer show persistent read-only transaction errors, proceed to restart the remaining two instances:
+
+```bash
+kubectl -n "$NS" delete pod ccf-openbao-1
+
+kubectl -n "$NS" wait \
+  --for=condition=Ready pod/ccf-openbao-1 \
+  --timeout=180s
+
+kubectl -n "$NS" exec ccf-openbao-1 -c openbao -- bao status
+kubectl -n "$NS" get endpoints ccf-openbao-active
+```
+
+```bash
+kubectl -n "$NS" delete pod ccf-openbao-2
+
+kubectl -n "$NS" wait \
+  --for=condition=Ready pod/ccf-openbao-2 \
+  --timeout=180s
+
+kubectl -n "$NS" exec ccf-openbao-2 -c openbao -- bao status
+kubectl -n "$NS" get endpoints ccf-openbao-active
+```
+

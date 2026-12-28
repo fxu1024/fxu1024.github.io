@@ -33,7 +33,25 @@ $OS server list
 $OS server list --all-projects --long
 
 # 按名称过滤
-$OS server list --all-projects --name feng-ozone --long
+$OS server list --all-projects --name feng-cos --long
+
+# 查看所有集群的宿主机信息
+$OS server list --all-projects -f value -c ID -c Name -c Status -c Networks 2>&1 | sort -k2 | cut -c1-200; echo; for id in $($O server list --all-projects -f value -c ID); do $OS server show $id -f json | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+print("%-32s %-8s %-18s %s"%(d["name"],d["status"],d["flavor"]["name"] if isinstance(d["flavor"],dict) else d["flavor"],d["OS-EXT-SRV-ATTR:hypervisor_hostname"]))'; done | sort
+
+# 查看CCF集群的宿主机信息
+$OS server list --all-projects --name '^ccf-cluster-' -f value -c ID -c Name -c Status -c Networks 2>&1 | sort -k2 | cut -c1-200; echo; for id in $($O server list --all-projects --name '^ccf-cluster-' -f value -c ID); do $OS server show $id -f json | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+print("%-32s %-8s %-18s %s"%(d["name"],d["status"],d["flavor"]["name"] if isinstance(d["flavor"],dict) else d["flavor"],d["OS-EXT-SRV-ATTR:hypervisor_hostname"]))'; done | sort
+
+# 查看DS集群的宿主机信息
+$OS server list --all-projects --name feng-cos -f value -c ID -c Name -c Status -c Networks 2>&1 | sort -k2 | cut -c1-200; echo; for id in $($O server list --all-projects --name feng-cos -f value -c ID); do $OS server show $id -f json | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+print("%-32s %-8s %-18s %s"%(d["name"],d["status"],d["flavor"]["name"] if isinstance(d["flavor"],dict) else d["flavor"],d["OS-EXT-SRV-ATTR:hypervisor_hostname"]))'; done | sort
 
 # 查看指定虚拟机详情，包括故障、宿主机和挂载卷
 $OS server show <VM_ID>
@@ -52,11 +70,7 @@ $OS console log show <VM_ID>
 
 # 查看虚拟机挂载的卷
 $OS server volume list <VM_ID>
-```
 
-常用操作：
-
-```bash
 # 启动、停止、重启
 $OS server start <VM_ID>
 $OS server stop <VM_ID>
@@ -64,9 +78,8 @@ $OS server reboot --soft <VM_ID>
 $OS server reboot --hard <VM_ID>
 
 # 删除并等待完成
-$OS server delete --wait <VM_ID>
-
 # 删除前应确认虚拟机归属和卷的 `delete_on_termination` 配置；删除 VM 不一定会删除启动卷。
+$OS server delete --wait <VM_ID>
 ```
 
 
@@ -157,9 +170,8 @@ $OS volume service list
 $OS server add volume <VM_ID> <VOLUME_ID>
 
 # 从虚拟机卸载卷
-$OS server remove volume <VM_ID> <VOLUME_ID>
-
 # 对于 `in-use` 的卷，先用 `volume show` 确认附件和实际使用情况，再决定是否卸载；不要仅通过修改数据库状态清理附件。
+$OS server remove volume <VM_ID> <VOLUME_ID>
 ```
 
 ### 5. 镜像、规格和项目
@@ -205,5 +217,99 @@ $OS help port list
 $OS help volume show
 ```
 
+## kubectl Command List
+
+### 1. pods
+
+```bash
+kubectl get pod -A|grep -vi running|grep -vi completed
+
+kubectl -n cnpg-system exec awc-core-postgres-1 -- \
+  psql -U postgres -d awc_console \
+  -c '\d public.clusters' \
+  -c "SELECT id, name, status, status_reason, taikun_project_id
+      FROM public.clusters
+      WHERE id = 2;"
+```
+
+### 2. reconcile
+
+```bash
+kubectl -n awc-core patch helmrelease knox \
+  --type=merge -p '{"spec":{"upgrade":{"timeout":"10m"}}}'
+
+TOKEN=$(date +%s)
+kubectl annotate helmrelease knox -n awc-core \
+  reconcile.fluxcd.io/requestedAt="$TOKEN" \
+  reconcile.fluxcd.io/resetAt="$TOKEN" \
+  --overwrite
 
 
+flux reconcile helmrelease knox \
+  -n awc-core \
+  --reset \
+  --timeout=15m  
+
+kubectl logs -n flux-system \
+  deployment/helm-controller -f --since=1m \
+  | grep --line-buffered '"name":"knox"'
+
+kubectl get pods -n knox -w  
+
+kubectl get hr knox -n awc-core -o json | jq '{
+  values: .spec.values,
+  valuesFrom: .spec.valuesFrom,
+  chart: .spec.chart,
+  chartRef: .spec.chartRef
+}'
+```
+
+### 3. rabbitmq
+
+```bash
+kubectl exec openstack-rabbitmq-rabbitmq-0 -- \
+  rabbitmqctl list_queues -p nova name state online --timeout 30 \
+  | grep 'reply_nova-conductor'
+
+kubectl exec openstack-rabbitmq-rabbitmq-0 -- \
+  rabbitmqctl delete_queue -p nova \
+  'reply_nova-conductor-1:health-probe-readiness:1'  
+
+```
+
+### 4. tekton tasks
+
+- 检查 Flux 镜像及 Chart 来源：
+
+```bash
+kubectl get ocirepositories,helmrepositories -A
+```
+
+- 检查 Tekton Pipeline：
+
+```bash
+kubectl get pipelinerun,taskrun -n tekton
+```
+
+```bash
+kubectl logs -n tekton-pipelines \
+  deployment/tekton-pipelines-controller \
+  --since=3h |
+  grep -Ei 'affinity-assistant|ff61967780|7vsl4|skncs'
+
+
+kubectl logs -n tekton \
+  create-feng-awc-2-1-skncs-kubernetes-install-pod-retry2 \
+  --all-containers=true \
+  --prefix=true \
+  --tail=200
+
+kubectl delete pod -n tekton --field-selector=status.phase=Failed
+
+kubectl get pod create-feng-cos-2-67-sfght-kubernetes-install-pod -n tekton -o json | jq '.spec.affinity'
+
+kubectl -n tekton patch taskrun \
+  create-feng-awc-2-1-skncs-bootstrap \
+  --type merge \
+  -p '{"spec":{"status":"TaskRunCancelled"}}'
+```

@@ -299,7 +299,7 @@ Name as `default`).
 
 ![](../../assets/images/awc/ccf027.png)
 
-- Tekton task `create-feng-awc-2-1-jhhcg-bootstrap` got stuck at the following errors. it is necessary to add `allowed_address_pairs` rules for the new router `feng-awc-2-1`.
+- Tekton task `create-feng-awc-2-1-jhhcg-bootstrap` got stuck at stage `bootstrap`. it is necessary to add `allowed_address_pairs` rules for the new router `feng-awc-2-1`.
 
 ```console
 PLAY [Host connection check] ***************************************************
