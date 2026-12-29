@@ -17,7 +17,7 @@ grand_parent: Anywhere Cloud
 ## 1. Prerequisites
 
 - You must install the Anywhere Cloud Console. Continue from the completed [AWC installation](https://fxu1024.github.io/docs/awc/awc_noairgap_installation/).
-- Your Administrator must set up the required identity provider and your Cloudera Anywhere Cloud account must have Administrator access to the Anywhere Cloud Console. For more - information, see the Configuring the identity provider documentation.
+- Your Administrator must set up the required identity provider and your Cloudera Anywhere Cloud account must have Administrator access to the Anywhere Cloud Console.
 - Your Administrator must register DNS credentials and a signing CA profile in Cloudera Cloud Factory.
 - The Secret Service service in Cloudera Anywhere Cloud uses [an external vault](https://docs.cloudera.com/cloudera-anywhere-cloud/2.0/admin-center/topics/awc-secret-service-overview.html#ariaid-title2) to securely store your passwords, tokens, certificates, and encryption keys. Before you deploy Cloudera Data Services on Anywhere Cloud, you must prepare the external vault. 
 - The private subnet in that availability zone must be tagged with: `kubernetes.io/role/internal-elb=1`.
@@ -33,7 +33,8 @@ grand_parent: Anywhere Cloud
 
 ### 1.1 Connect an external HashiCorp Vault instance to Secret Service
 
-- According to [Anywhere Cloud 2.0 – Secret Service](https://docs.cloudera.com/cloudera-ai/2.0/workspaces-privatecloud/topics/cai-deploying-cloudera-ai.html), HashiCorp Vault serves as the external secrets storage backend for the Secret Service in Cloudera Anywhere Cloud.
+- HashiCorp Vault serves as the external secrets storage backend for the Secret Service in Cloudera Anywhere Cloud.
+- AWC Vault Integration Validation:
   - HashiCorp Vault is installed on an external server.
   - Vault is initialized and unsealed.
   - Vault HTTPS endpoint is configured.
@@ -61,7 +62,6 @@ grand_parent: Anywhere Cloud
 export VAULT_FQDN="ip-10-129-80-140.iopscloud.cloudera.com"
 
 cd /opt/private-ca
-
 cp -p ca.crt vault-ca.pem
 
 openssl genrsa -out vault.key 2048
@@ -127,14 +127,14 @@ sudo chown -R vault:vault /opt/vault/data
 sudo chmod 750 /opt/vault/data
 sudo cp -a /etc/vault.d/vault.hcl /etc/vault.d/vault.hcl.bak
 
-# Create the certificate directory:
+# Create the certificate directory
 sudo install -d \
   -o root \
   -g vault \
   -m 750 \
   /etc/vault.d/tls
 
-# Install the certificates:
+# Install the certificates
 sudo install -o root -g vault -m 644 \
   vault.crt /etc/vault.d/tls/vault.crt
 
@@ -243,7 +243,7 @@ openssl s_client \
 # DONE
 ```
 
-- Verify the Vault health endpoint
+- Verify the Vault health endpoint.
 
 ```bash
 curl --cacert "${VAULT_CACERT}" \
@@ -258,7 +258,7 @@ curl --cacert "${VAULT_CACERT}" \
 # }
 ```
 
-- Log in using the Initial Root Token generated during initialization:
+- Log in using the Initial Root Token generated during initialization.
 
 ```bash
 vault login
@@ -271,7 +271,7 @@ vault operator raft list-peers
 
 ####  1.1.3 Validate Secret Management
 
-- Enable the KV Version 2 Secrets Engine
+- Enable the KV Version 2 Secrets Engine.
 
 ```bash
 vault secrets enable -path=secret kv-v2
@@ -308,7 +308,7 @@ vault auth list
 
 - The bootstrap policy grants Anywhere Cloud the permissions required to provision its Vault resources.
 
-- Create the ss-bootstrap policy using the policy definition provided by Cloudera:
+- Create the ss-bootstrap policy using the policy definition provided by Cloudera.
 
 ```bash
 vault policy write ss-bootstrap - <<'EOF'
@@ -352,7 +352,7 @@ vault policy read ss-bootstrap
 
 ####  1.1.5 Generate the Vault Bootstrap Token
 
-- Generate a token associated with the ss-bootstrap policy:
+- Generate a token associated with the ss-bootstrap policy.
 
 ```bash
 vault token create \
@@ -585,9 +585,9 @@ sudo ozone s3 getsecret --om-service-id=pvc-base-test
 
 ### 2.6  Wizard section **6. Audit Export Configuration**.
 
-## 4. Troubleshooting Reference
+## 3. Troubleshooting Reference
 
-## issue 1. Workbench install failing with secret service as dependancy
+### issue 1. Workbench install failing with secret service as dependancy
 
 **Errors** 
 
@@ -602,7 +602,7 @@ the secret service is enabled but not configured: an administrator must onboard 
 
 **Solution**
 
-- Please see [Connect an external HashiCorp Vault instance to Secret Service]().
+- Please see [Connect an external HashiCorp Vault instance to Secret Service](https://fxu1024.github.io/docs/awc/cai_noairgap_installation/#11-connect-an-external-hashicorp-vault-instance-to-secret-service).
 
 
 

@@ -829,7 +829,7 @@ https://console.awc.ecscloud.iopscloud.cloudera.com
 
 ## 4. Troubleshooting Reference
 
-## issue 1. Deployment failed: timeout waiting for cluster to be ready after 60 minutes
+### issue 1. Deployment failed: timeout waiting for cluster to be ready after 60 minutes
 
 **Errors** 
 
@@ -891,11 +891,11 @@ kubectl describe cm awc-console-infra-config -n awc-core|grep -A2 -i DEPLOYMENT_
 # 240
 ```
 
-## issue 2. etcdserver: request timed out
+### issue 2. etcdserver: request timed out
 
 **Errors** 
 
-- `kube-apiserver-feng-awc-2-1-cp` has restarted 92 times; the most recent occurrence was at 04:06:37 (due to a failed liveness probe, with exit code 137), approximately 9 hours after the previous restart.
+- Pod `kube-apiserver-feng-awc-2-1-cp` has restarted 92 times; the most recent occurrence was at 04:06:37 (due to a failed liveness probe, with exit code 137), approximately 9 hours after the previous restart.
 - Around the same time, `ace-hub` reported "API server check failed ... context deadline exceeded," leading to a crash and subsequent restart.
 - In the management cluster, the `controller-manager` has restarted 167 times, the `scheduler` 157 times, and the `cloud-controller-manager` 361 times.
 - The disks for the two VMs (c16m32) in the management cluster are backed by Ceph volumes on HDD storage; the load on the host machine is not high (approx. 7/32 on `ip-10-129-31-43`).
@@ -918,24 +918,18 @@ sudo kubectl -n rook-ceph exec -it deploy/rook-ceph-tools -- bash
 - Since the Pod name changes every time it is recreated, using `deploy/rook-ceph-tools` is more reliable. Once inside, execute the following commands:
 
 ```bash
-# New scrubs are only permitted to start during 0:00 ~ 6:00 Beijing Time
+# New scrubs are only permitted to start during 0:00am ~ 6:00am Beijing Time
 ceph config set osd osd_scrub_begin_hour 16
 ceph config set osd osd_scrub_end_hour   22
 ceph config set osd osd_max_scrubs       1
 ceph config set osd osd_mclock_profile   high_client_ops
 ceph config set osd osd_mclock_profile high_client_ops
-```
 
-## Verification Commands
-
-```bash
+# Verification Commands
 ceph config dump | grep -E "scrub|mclock"            # Values in the configuration database
 ceph tell osd.0 config get osd_mclock_profile        # Runtime value for a specific OSD
 ceph config show osd.0 osd_mclock_profile            # Display value and its source
-```
 
-## Rollback Command
-
-```bash
+#Rollback Command
 ceph config rm osd osd_mclock_profile
 ```
