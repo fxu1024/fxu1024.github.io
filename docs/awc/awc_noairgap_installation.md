@@ -47,12 +47,12 @@ grand_parent: Anywhere Cloud
 
 - Prepare for registering `CLOUD CREDENTIALS`.
   
-  ```bash
-  source /opt/ccc-installation/ccf/ccf-lcm/openstack.rc
-  printf 'Auth URL: %s\n' "${OS_AUTH_URL}"
-  printf 'Application Credential ID: %s\n' "${OS_APPLICATION_CREDENTIAL_ID}"
-  printf 'Application Credential Secret: %s\n' "${OS_APPLICATION_CREDENTIAL_SECRET}"
-  ```
+```bash
+source /opt/ccc-installation/ccf/ccf-lcm/openstack.rc
+printf 'Auth URL: %s\n' "${OS_AUTH_URL}"
+printf 'Application Credential ID: %s\n' "${OS_APPLICATION_CREDENTIAL_ID}"
+printf 'Application Credential Secret: %s\n' "${OS_APPLICATION_CREDENTIAL_SECRET}"
+```
 
 - Open cloud-credentials page:
 
@@ -629,7 +629,7 @@ import sys, json
 data = json.load(sys.stdin)
 corefile = data["data"]["Corefile"]
 
-zone = "ccf.ecscloud.iopscloud.cloudera.com:53"
+zone = "ecscloud.iopscloud.cloudera.com:53"
 
 block = zone + """ {
     errors
@@ -829,4 +829,113 @@ https://console.awc.ecscloud.iopscloud.cloudera.com
 
 ## 4. Troubleshooting Reference
 
+## issue 1. Deployment failed: timeout waiting for cluster to be ready after 60 minutes
 
+**Errors** 
+
+```console
+kubectl logs -n awc-core deploy-feng-cos-1798370081-skdc6
+
+2026/12/27 11:14:46 INFO Starting deployment job clusterID=5 blueprintDeploymentID=5
+2026/12/27 11:14:46 INFO Connecting to database host=awc-core-postgres-rw.cnpg-system.svc.cluster.local port=5432 database=awc_console user=console_user
+2026/12/27 11:14:46 INFO Database connection established
+2026/12/27 11:14:46 INFO Current migration version version=45
+2026/12/27 11:14:46 INFO No new migrations to apply
+2026/12/27 11:14:46 INFO Database initialized successfully
+2026/12/27 11:14:46 INFO Loaded docker config.json for registry auth size=203
+2026/12/27 11:14:47 INFO ManifestBundle created name=feng-cos-blueprint-bundle url=container.repository.cloudera.com/awc/cloudera/marketplace/blueprints/cloudera-object-store tag=2.0.0-b.1314 digest=sha256:d6b0d21967e70729cf7d40e15cfe3495dd5eae39fea2fe72cb0eb37b6a8511cf
+2026/12/27 11:14:47 INFO ManifestBundle created name=feng-cos-cloudera-object-store-bundle url=container.repository.cloudera.com/awc/cloudera/marketplace/engines/cos-engine tag=2.0.0-b.1314 digest=sha256:efc08cf3d713c23631d35af89f3a58f03c0edab2ded774364a2714401be87e8b
+2026/12/27 11:14:47 INFO [1/9] Creating Taikun project...
+2026/12/27 11:14:48 INFO Binding CCF DNS/cert to Taikun project dnsCredentialId=0x1d91b574f3e0 certificateProfileId=0x1d91b574f3e4
+2026/12/27 11:14:57 INFO Taikun project created projectId=67 name=feng-cos flavors="[c16m32 c02m02 c02m04 c08m16]"
+2026/12/27 11:14:58 INFO Project quota bumped projectId=67 serverCpu=10000 serverRamTiB=100 serverDiskTiB=100
+2026/12/27 11:14:58 INFO [2/9] Adding nodes...
+2026/12/27 11:14:58 INFO Exclusive node pools planned pools="[{NodeGroupID:ozone-nodes Reservation:5.ozone-nodes}]"
+2026/12/27 11:15:06 INFO   Bastion added
+2026/12/27 11:15:12 INFO   Master group added name=optional-master-nodegroup-1-18303c92 count=1 flavor=c02m04
+2026/12/27 11:15:20 INFO   Worker group added name=platform-nodes count=3 flavor=c08m16
+2026/12/27 11:15:26 INFO   Worker group added name=ozone-nodes count=5 flavor=c16m32
+2026/12/27 11:15:26 INFO [3/9] Committing deployment...
+2026/12/27 11:15:32 INFO Deployment committed
+2026/12/27 11:15:32 INFO [4/9] Waiting for cluster to be ready (up to 60 minutes)...
+2026/12/27 11:15:33 INFO   [1/120] Status: Updating, Servers: 10, AccessIP: 
+
+2026/12/27 12:16:19 INFO   [120/120] Status: Updating, Servers: 10, AccessIP: 
+2026/12/27 12:16:19 ERROR Marking deployment as failed reason="Deployment failed: timeout waiting for cluster to be ready after 60 minutes"
+Error: timeout waiting for cluster to be ready after 60 minutes
+```
+
+**Root Cause**
+
+- The Helm values for `awc-console` contain the following section:
+
+```text
+deploymentJob:
+waitForClusterReady:
+maxAttempts: 120     # Number of polling attempts
+pollInterval: 30     # Interval in seconds (120 × 30 seconds = 60 minutes)
+```
+
+**Solution**
+
+- Increase `DEPLOYMENT_JOB_CLUSTER_READY_MAX_ATTEMPTS` from 120 to **240**.
+
+```bash
+sudo kubectl --kubeconfig /opt/ccc-installation/kubeconfig/awc.conf -n awc-core patch helmrelease awc-console --type=json -p '[{"op":"test","path":"/spec/values/deploymentJob/waitForClusterReady/maxAttempts","value":120},{"op":"replace","path":"/spec/values/deploymentJob/waitForClusterReady/maxAttempts","value":240}]'
+
+kubectl rollout restart deploy/awc-console -n awc-core
+
+kubectl describe cm awc-console-infra-config -n awc-core|grep -A2 -i DEPLOYMENT_JOB_CLUSTER_READY_MAX_ATTEMPTS
+# DEPLOYMENT_JOB_CLUSTER_READY_MAX_ATTEMPTS:
+# ----
+# 240
+```
+
+## issue 2. etcdserver: request timed out
+
+**Errors** 
+
+- `kube-apiserver-feng-awc-2-1-cp` has restarted 92 times; the most recent occurrence was at 04:06:37 (due to a failed liveness probe, with exit code 137), approximately 9 hours after the previous restart.
+- Around the same time, `ace-hub` reported "API server check failed ... context deadline exceeded," leading to a crash and subsequent restart.
+- In the management cluster, the `controller-manager` has restarted 167 times, the `scheduler` 157 times, and the `cloud-controller-manager` 361 times.
+- The disks for the two VMs (c16m32) in the management cluster are backed by Ceph volumes on HDD storage; the load on the host machine is not high (approx. 7/32 on `ip-10-129-31-43`).
+- Inference: High disk I/O latency is slowing down the control plane, causing probes to time out. This is consistent with the "etcdserver: request timed out" symptoms previously observed in `feng-cos-2-68`.
+
+**Root Cause**
+
+- Currently, each OSD allows 3 concurrent scrub operations. Furthermore, `osd_scrub_sleep` is set to 0, meaning the scrubbing process performs continuous reads without yielding the disk.
+- With 5 OSDs and 521 PGs, each PG is configured to undergo a "shallow" scrub at least once a day by default, and a "deep" scrub at least once every 7 days.
+- A review of recent cluster logs reveals a concentration of scrub activity: 55 operations at 04:00 and 44 operations at 05:00, with the frequency dropping to single digits per hour thereafter.
+- This timeframe aligns closely with the termination of the `apiserver` at 04:06, as well as reports of "slow operations" on `osd.3` between 04:26 and 04:29.
+
+**Solution**
+
+```bash
+export KUBECONFIG=~/.kube/admin.conf
+sudo kubectl -n rook-ceph exec -it deploy/rook-ceph-tools -- bash
+```
+
+- Since the Pod name changes every time it is recreated, using `deploy/rook-ceph-tools` is more reliable. Once inside, execute the following commands:
+
+```bash
+# New scrubs are only permitted to start during 0:00 ~ 6:00 Beijing Time
+ceph config set osd osd_scrub_begin_hour 16
+ceph config set osd osd_scrub_end_hour   22
+ceph config set osd osd_max_scrubs       1
+ceph config set osd osd_mclock_profile   high_client_ops
+ceph config set osd osd_mclock_profile high_client_ops
+```
+
+## Verification Commands
+
+```bash
+ceph config dump | grep -E "scrub|mclock"            # Values in the configuration database
+ceph tell osd.0 config get osd_mclock_profile        # Runtime value for a specific OSD
+ceph config show osd.0 osd_mclock_profile            # Display value and its source
+```
+
+## Rollback Command
+
+```bash
+ceph config rm osd osd_mclock_profile
+```
