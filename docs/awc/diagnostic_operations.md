@@ -313,3 +313,51 @@ kubectl -n tekton patch taskrun \
   --type merge \
   -p '{"spec":{"status":"TaskRunCancelled"}}'
 ```
+
+## bao Command List
+
+```bash
+sudo -E kubectl -n taikun exec -it ccf-openbao-0 -c openbao -- sh
+
+bao kv get -format=json pipelines/feng-cai-2-74 | grep -oE '^ {6}"[^"]+":'
+
+bao kv get -field=result pipelines/feng-cai-2-74 | base64 -d
+```
+
+### 1. 用 SSH CA 签你自己的公钥
+
+- 每个集群在 OpenBao 里都有一个 SSH 引擎，挂载点就是集群名，角色是 `itera-role`：
+  - 挂载点：`feng-cai-2-74`
+  - 角色：`itera-role`，只允许签发给用户 `ubuntu`，证书有效期 24 小时
+
+- 在 OpenBao 的 pod 里把公钥内容贴进去，公钥不是机密。下面用 root 的 ed25519 公钥：
+
+```sh
+# 这里贴 /root/.ssh/id_ed25519.pub 的完整内容
+bao write -field=signed_key feng-cai-2-74/sign/itera-role \
+  valid_principals=ubuntu \
+  public_key='ssh-ed25519 AAAAC3...'
+```
+
+- 输出是一行证书，在 29-27 上保存到 root 密钥的同名目录。OpenSSH 会自动使用 `<密钥名>-cert.pub`：
+
+```bash
+sudo tee /root/.ssh/id_ed25519-cert.pub >/dev/null   # 粘贴上一步的输出，然后按 Ctrl-D
+sudo chmod 600 /root/.ssh/id_ed25519-cert.pub
+```
+
+- 用你原来的命令登录。证书会同时用于跳板机和 master-1：
+
+```bash
+ssh -i /root/.ssh/id_ed25519 \
+  -o 'ProxyCommand=ssh -i /root/.ssh/id_ed25519 -W %h:%p ubuntu@10.129.81.95' \
+  ubuntu@192.168.101.238
+```
+
+- 注意
+1. 证书 24 小时后失效，到时候重新签一次。
+2. 你的 token 要有权限对这个挂载点执行 `sign`。如果提示 permission denied，就用管理员 token。
+3. 如果登录失败，加上 `-v` 看服务器接受的是不是证书。
+
+
+

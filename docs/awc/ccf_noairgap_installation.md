@@ -1169,7 +1169,7 @@ openstack-cloud-controller-manager-wrggd                 0/1     CrashLoopBackOf
 - In the `kube-system/nodelocaldns` ConfigMap within the CCF cluster, add the following to the Corefile:
 
 ```text
-ccc.ecscloud.iopscloud.cloudera.com:53 {
+ecscloud.iopscloud.cloudera.com:53 {
     errors
     cache 30
     reload
