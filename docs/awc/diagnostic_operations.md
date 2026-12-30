@@ -18,7 +18,7 @@ grand_parent: Anywhere Cloud
 
 ![](../../assets/images/awc/dig001.png)
 
-### **1. CCF Management Cluster**
+### 1. CCF Management Cluster
 
 - 首先检查 CCF 中的 Tekton PipelineRun。
 
@@ -55,7 +55,7 @@ kubectl -n <NAMESPACE> logs <POD_NAME> \
   --prefix=true
 ```
 
-### **2. AWC Console Cluster**
+### 2. AWC Console Cluster
 
 - 切换到 AWC Console Cluster 对应的 Kubeconfig。
 
@@ -135,7 +135,7 @@ kubectl logs -n <NAMESPACE> \
 - 其中部分错误在修复根本原因后，可以由 Controller 继续 Reconcile。
 
 
-### **3. CAI Workload Cluster**
+### 3. CAI Workload Cluster
 
 - 切换到已经安装完成的 CAI Kubernetes Cluster。
 
@@ -192,7 +192,7 @@ kubectl get events -A \
 | Ozone S3 Gateway Connectivity   | P1  |
 | CAI Engine Dependencies         | P1  |
 
-## **4. 重新安装失败的 HelmRelease**
+### 4. 重新安装失败的 HelmRelease
 
 - 如果最终确认是 Workload Cluster 中某个 Flux HelmRelease 失败，可以先修复对应问题，再尝试：
 
@@ -260,7 +260,7 @@ bao kv get -format=json pipelines/feng-cai-2-74 | grep -oE '^ {6}"[^"]+":'
 bao kv get -field=result pipelines/feng-cai-2-74 | base64 -d
 ```
 
-### 1. 用 SSH CA 签你自己的公钥
+### 获取登录VM的公钥
 
 - 每个集群在 OpenBao 里都有一个 SSH 引擎，挂载点就是集群名，角色是 `itera-role`：
   - 挂载点：`feng-cai-2-74`
@@ -282,7 +282,7 @@ sudo tee /root/.ssh/id_ed25519-cert.pub >/dev/null   # 粘贴上一步的输出�
 sudo chmod 600 /root/.ssh/id_ed25519-cert.pub
 ```
 
-- 用你原来的命令登录。证书会同时用于跳板机和 master-1：
+- 用原来的命令登录。证书会同时用于跳板机和 master-1：
 
 ```bash
 ssh -i /root/.ssh/id_ed25519 \
@@ -292,7 +292,7 @@ ssh -i /root/.ssh/id_ed25519 \
 
 - 注意
 1. 证书 24 小时后失效，到时候重新签一次。
-2. 你的 token 要有权限对这个挂载点执行 `sign`。如果提示 permission denied，就用管理员 token。
+2. token 要有权限对这个挂载点执行 `sign`。如果提示 permission denied，就用管理员 token。
 3. 如果登录失败，加上 `-v` 看服务器接受的是不是证书。
 
 
@@ -320,8 +320,6 @@ kubectl exec openstack-rabbitmq-rabbitmq-0 -- \
   rabbitmqctl delete_queue -p nova \
   'reply_nova-conductor-1:health-probe-readiness:1'  
 ```
-
-
 
 ## Openstack Command List
 
