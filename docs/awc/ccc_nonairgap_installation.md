@@ -1533,9 +1533,9 @@ kubectl -n openstack get helmrelease nova
 ```
 
 
-# 4. Post-installation steps
+## 4. Post-installation steps
 
-## 4.1 Create OpenStack admin RC file and build CLI wrappers
+### 4.1 Create OpenStack admin RC file and build CLI wrappers
 
 - Verify the certificate
 
@@ -1645,7 +1645,7 @@ fi
 /opt/ccc-installation/bin/flux --version
 ```
 
-## 4.2 Verify GitOps reconciliation
+### 4.2 Verify GitOps reconciliation
 
 - Confirm that Flux reached both manifests and reconciled every release from the internal registry. Ensure that the Ready status is **True** for all resources.
 
@@ -1713,7 +1713,7 @@ fi
 # kustomization/versions              2.0.0-b.148@sha256:d5a9e40e False     True  Applied revision: 2.0.0-b.148@sha256:d5a9e40e       
 ```
 
-## 4.3 Confirm the service endpoints
+### 4.3 Confirm the service endpoints
 
 - log in using the username "admin" and the password "OPENSTACK_PASSWORD".
 
@@ -1724,7 +1724,7 @@ fi
 ![](../../assets/images/awc/ccc004.png)
 
 
-## 4.4 Collect the generated credentials and the site encryption key
+### 4.4 Collect the generated credentials and the site encryption key
 
 - Collect the credential files and the site encryption key that the installer writes into the data directory for the next installation phase, and store them securely.
 
@@ -1734,9 +1734,9 @@ fi
 |/opt/ccc-installation/kubeconfig/admin.conf|Cluster configuration file for administrative access|
 |/opt/ccc-installation/keys/feng-ccc/age.txt|The site encryption key decrypts every service password in the site manifest|
 
-# 5. Troubleshooting Reference
+## 5. Troubleshooting Reference
 
-## issue 1. SSL: CERTIFICATE_VERIFY_FAILED
+### issue 1. SSL: CERTIFICATE_VERIFY_FAILED
 
 **Errors**
 
@@ -1757,7 +1757,7 @@ clusterissuer.cert-manager.io "letsencrypt" not found
 - Replace the Default Let's Encrypt Certificate with a Custom CA-Signed Certificate. Please see ["Create ClusterIssuer and Switch the OpenStack ingress"](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#36-create-clusterissuer-and-switch-the-openstack-ingress-during-the-reconcile_openstack-stage).
 
 
-## issue 2. KVM: entry failed, hardware error 0x8
+### issue 2. KVM: entry failed, hardware error 0x8
 
 **Errors**
 
@@ -1795,7 +1795,7 @@ EFER=0000000000000000
 - Please see ["Set kernel sysctl settings on all nodes"](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#27-prerequisites---set-kernel-sysctl-settings-on-all-nodes).
 
 
-## issue 3. pod nova-compute is running but not healthy
+### issue 3. pod nova-compute is running but not healthy
 
 **Root Cause**
 
@@ -1855,7 +1855,7 @@ kubectl -n openstack get daemonset nova-compute-default -o json |
 - Please see ["remove --use-fqdn setting"](https://fxu1024.github.io/docs/awc/ccc_nonairgap_installation/#37--modify-the-libvirt-values-for-nova-and-remove---use-fqdn-setting-during-the-reconcile_openstack-stage).
 
 
-## issue 4. Failed to import the required Python library
+### issue 4. Failed to import the required Python library
 
 **Errors**
 
@@ -1895,7 +1895,7 @@ sudo /usr/bin/python3 -m pip install \
   - `--no-deps`: Does not install or upgrade other dependency packages
   - `>=36.0.0,<37.0.0`: Restricts the version range for the Kubernetes Client
 
-## issue 5. Intermittent timeouts during Helm repository login
+### issue 5. Intermittent timeouts during Helm repository login
 
 **Errors**
 
@@ -1925,7 +1925,7 @@ attempt=10 HTTP=401 connect=0.031608s TLS=0.071907s
 - Change **network_plugin_mtu** in `/opt/ccc-installation/config/inventory.ini` from **"8950"** to **"1450"**.
 
 
-## issue 6. pod nova-conductor is running but not healthy
+### issue 6. pod nova-conductor is running but not healthy
 
 **Errors**
 
@@ -1990,7 +1990,7 @@ $E rabbitmq-queues quorum_status "reply_nova-conductor-3:health-probe-readiness:
 - Seeing one member as `leader` and two as `followers` indicates that recovery is complete.
 
 
-## issue 7. no space left on device
+### issue 7. no space left on device
 
 **Errors**
 
