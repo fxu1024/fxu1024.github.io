@@ -14,6 +14,315 @@ grand_parent: Anywhere Cloud
 
 ---
 
+## AWC 2.0 排查流程
+
+![](../../assets/images/awc/dig001.png)
+
+### **1. CCF Management Cluster**
+
+- 首先检查 CCF 中的 Tekton PipelineRun。
+
+```bash
+export KUBECONFIG=~/.kube/ccf.conf
+
+kubectl get pipelineruns -A
+kubectl get taskruns -A
+```
+
+- 查看 TaskRun 的执行结果：
+
+```bash
+kubectl get taskruns -A \
+  -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,STATUS:.status.conditions[0].status,REASON:.status.conditions[0].reason'
+```
+
+- 检查失败的 TaskRun：
+
+```bash
+kubectl -n <NAMESPACE> describe taskrun <TASKRUN_NAME>
+```
+
+```bash
+kubectl -n <NAMESPACE> get taskrun <TASKRUN_NAME> \
+  -o jsonpath='{.status.podName}'
+```
+
+- 然后查看对应 Pod 日志：
+
+```bash
+kubectl -n <NAMESPACE> logs <POD_NAME> \
+  --all-containers=true \
+  --prefix=true
+```
+
+### **2. AWC Console Cluster**
+
+- 切换到 AWC Console Cluster 对应的 Kubeconfig。
+
+```bash
+export KUBECONFIG=~/.kube/awc.conf
+```
+
+- 首先发现 AWC 的 CRD：
+
+```bash
+kubectl get crd | grep -Ei \
+  'remotecluster|blueprint|enginedeployment|manifestbundle|ace'
+
+kubectl api-resources | grep -Ei \
+  'remotecluster|blueprint|enginedeployment|manifestbundle'
+```
+
+- 如果这些资源存在，执行：
+
+```bash
+kubectl get remoteclusters -A
+```
+
+```bash
+kubectl get blueprintdeployments -A
+```
+
+```bash
+kubectl get enginedeployments -A
+```
+
+- 进一步查看：
+
+```bash
+kubectl describe remotecluster \
+  <REMOTE_CLUSTER_NAME> -n <NAMESPACE>
+```
+
+```bash
+kubectl describe blueprintdeployment \
+  <BLUEPRINT_NAME> -n <NAMESPACE>
+```
+
+```bash
+kubectl describe enginedeployment \
+  <ENGINE_NAME> -n <NAMESPACE>
+```
+
+- 查看相关 Controller：
+
+```bash
+kubectl get deployments,pods -A | grep -Ei \
+  'ace-hub|ace-operator|awc-console|deployer'
+```
+
+- 检查 ACE Hub 日志：
+
+```bash
+kubectl logs -n <NAMESPACE> \
+  deployment/<ACE_HUB_DEPLOYMENT> \
+  --all-containers=true \
+  --since=2h
+```
+
+- 以下是值得关注的 Condition Reason：
+
+| Condition Reason          | 含义                             |
+| ------------------------- | ------------------------------ |
+| `BootstrapFailed`         | Workload Cluster 初始化失败         |
+| `CoreServicesApplyFailed` | Core Services HelmRelease 应用失败 |
+| `CoreServicesNotReady`    | Core Services 尚未就绪             |
+| `CoreServicesRegressed`   | 集群就绪状态检查失败                     |
+| `SecretsSyncFailed`       | Secret 同步失败                    |
+| `SecretsSourceMissing`    | 缺少依赖的 Secret                   |
+| `DependencyFailed`        | Engine 依赖组件部署失败                |
+
+- 其中部分错误在修复根本原因后，可以由 Controller 继续 Reconcile。
+
+
+### **3. CAI Workload Cluster**
+
+- 切换到已经安装完成的 CAI Kubernetes Cluster。
+
+```bash
+export KUBECONFIG=~/.kube/cai.conf
+```
+
+```bash
+kubectl get nodes -o wide
+kubectl get pods -A
+kubectl get pvc -A
+kubectl get storageclass
+kubectl get svc -A
+```
+
+- 检查 Flux：
+
+```bash
+kubectl get helmreleases -A
+kubectl get helmrepositories -A
+kubectl get kustomizations -A
+```
+
+- 检查证书：
+
+```bash
+kubectl get certificates -A
+kubectl get certificaterequests -A
+kubectl get clusterissuers
+kubectl get issuers -A
+```
+
+- 检查事件：
+
+```bash
+kubectl get events -A \
+  --sort-by='.metadata.creationTimestamp' | tail -100
+```
+
+- 结合你之前在 OpenStack、Octavia、Cinder CSI、DNS、cert-manager 和 Flux HelmRelease 上遇到的问题，重点关注以下方面：
+
+| 检查项                             | 优先级 |
+| ------------------------------- | --- |
+| CCF Project 最终状态                | P0  |
+| ACE Hub RemoteCluster 注册状态      | P0  |
+| Workload Cluster Core Services  | P0  |
+| Flux HelmRelease 状态             | P0  |
+| LoadBalancer External IP        | P0  |
+| PVC / Cinder CSI                | P0  |
+| DNS Resolution                  | P0  |
+| TLS / CA / cert-manager         | P0  |
+| Container Registry Connectivity | P1  |
+| Vault / Secret Service          | P1  |
+| Ozone S3 Gateway Connectivity   | P1  |
+| CAI Engine Dependencies         | P1  |
+
+## **4. 重新安装失败的 HelmRelease**
+
+- 如果最终确认是 Workload Cluster 中某个 Flux HelmRelease 失败，可以先修复对应问题，再尝试：
+
+```bash
+flux reconcile helmrelease <RELEASE_NAME> \
+  -n <NAMESPACE> \
+  --with-source
+```
+
+- 如果没有 Flux CLI：
+
+```bash
+kubectl annotate helmrelease <RELEASE_NAME> \
+  -n <NAMESPACE> \
+  reconcile.fluxcd.io/requestedAt="$(date +%s)" \
+  --overwrite
+```
+
+- 如果已经耗尽了 HelmRelease 的重试次数，并且确认当前 Flux 版本支持 Reset，可以执行：
+
+```bash
+flux reconcile helmrelease <RELEASE_NAME> \
+  -n <NAMESPACE> \
+  --reset \
+  --with-source
+```
+
+## Tekton tasks
+
+- 检查 Flux 镜像及 Chart 来源：
+
+```bash
+kubectl get ocirepositories,helmrepositories -A
+```
+
+- 检查 Tekton Pipeline：
+
+```bash
+kubectl get pipelinerun,taskrun -n tekton
+```
+
+```bash
+kubectl logs -n tekton-pipelines \
+  deployment/tekton-pipelines-controller \
+  --since=3h |
+  grep -Ei 'affinity-assistant|ff61967780|7vsl4|skncs'
+
+kubectl delete pod -n tekton --field-selector=status.phase=Failed
+
+kubectl get pod create-feng-cos-2-67-sfght-kubernetes-install-pod -n tekton -o json | jq '.spec.affinity'
+
+kubectl -n tekton patch taskrun \
+  create-feng-awc-2-1-skncs-bootstrap \
+  --type merge \
+  -p '{"spec":{"status":"TaskRunCancelled"}}'
+```
+
+## Bao Command List
+
+```bash
+sudo -E kubectl -n taikun exec -it ccf-openbao-0 -c openbao -- sh
+
+bao kv get -format=json pipelines/feng-cai-2-74 | grep -oE '^ {6}"[^"]+":'
+
+bao kv get -field=result pipelines/feng-cai-2-74 | base64 -d
+```
+
+### 1. 用 SSH CA 签你自己的公钥
+
+- 每个集群在 OpenBao 里都有一个 SSH 引擎，挂载点就是集群名，角色是 `itera-role`：
+  - 挂载点：`feng-cai-2-74`
+  - 角色：`itera-role`，只允许签发给用户 `ubuntu`，证书有效期 24 小时
+
+- 在 OpenBao 的 pod 里把公钥内容贴进去，公钥不是机密。下面用 root 的 ed25519 公钥：
+
+```sh
+# 这里贴 /root/.ssh/id_ed25519.pub 的完整内容
+bao write -field=signed_key feng-cai-2-74/sign/itera-role \
+  valid_principals=ubuntu \
+  public_key='ssh-ed25519 AAAAC3...'
+```
+
+- 输出是一行证书，在 29-27 上保存到 root 密钥的同名目录。OpenSSH 会自动使用 `<密钥名>-cert.pub`：
+
+```bash
+sudo tee /root/.ssh/id_ed25519-cert.pub >/dev/null   # 粘贴上一步的输出，然后按 Ctrl-D
+sudo chmod 600 /root/.ssh/id_ed25519-cert.pub
+```
+
+- 用你原来的命令登录。证书会同时用于跳板机和 master-1：
+
+```bash
+ssh -i /root/.ssh/id_ed25519 \
+  -o 'ProxyCommand=ssh -i /root/.ssh/id_ed25519 -W %h:%p ubuntu@10.129.81.95' \
+  ubuntu@192.168.101.238
+```
+
+- 注意
+1. 证书 24 小时后失效，到时候重新签一次。
+2. 你的 token 要有权限对这个挂载点执行 `sign`。如果提示 permission denied，就用管理员 token。
+3. 如果登录失败，加上 `-v` 看服务器接受的是不是证书。
+
+
+## AWC console database
+
+```bash
+kubectl get pod -A|grep -vi running|grep -vi completed
+
+kubectl -n cnpg-system exec awc-core-postgres-1 -- \
+  psql -U postgres -d awc_console \
+  -c '\d public.clusters' \
+  -c "SELECT id, name, status, status_reason, taikun_project_id
+      FROM public.clusters
+      WHERE id = 2;"
+```
+
+## Rabbitmq Command List
+
+```bash
+kubectl exec openstack-rabbitmq-rabbitmq-0 -- \
+  rabbitmqctl list_queues -p nova name state online --timeout 30 \
+  | grep 'reply_nova-conductor'
+
+kubectl exec openstack-rabbitmq-rabbitmq-0 -- \
+  rabbitmqctl delete_queue -p nova \
+  'reply_nova-conductor-1:health-probe-readiness:1'  
+```
+
+
+
 ## Openstack Command List
 
 - 完整命令参考：[OpenStackClient 官方命令列表](https://docs.openstack.org/python-openstackclient/latest/cli/command-list.html)。
@@ -216,148 +525,6 @@ $OS help server event
 $OS help port list
 $OS help volume show
 ```
-
-## kubectl Command List
-
-### 1. pods
-
-```bash
-kubectl get pod -A|grep -vi running|grep -vi completed
-
-kubectl -n cnpg-system exec awc-core-postgres-1 -- \
-  psql -U postgres -d awc_console \
-  -c '\d public.clusters' \
-  -c "SELECT id, name, status, status_reason, taikun_project_id
-      FROM public.clusters
-      WHERE id = 2;"
-```
-
-### 2. reconcile
-
-```bash
-kubectl -n awc-core patch helmrelease knox \
-  --type=merge -p '{"spec":{"upgrade":{"timeout":"10m"}}}'
-
-TOKEN=$(date +%s)
-kubectl annotate helmrelease knox -n awc-core \
-  reconcile.fluxcd.io/requestedAt="$TOKEN" \
-  reconcile.fluxcd.io/resetAt="$TOKEN" \
-  --overwrite
-
-
-flux reconcile helmrelease knox \
-  -n awc-core \
-  --reset \
-  --timeout=15m  
-
-kubectl logs -n flux-system \
-  deployment/helm-controller -f --since=1m \
-  | grep --line-buffered '"name":"knox"'
-
-kubectl get pods -n knox -w  
-
-kubectl get hr knox -n awc-core -o json | jq '{
-  values: .spec.values,
-  valuesFrom: .spec.valuesFrom,
-  chart: .spec.chart,
-  chartRef: .spec.chartRef
-}'
-```
-
-### 3. rabbitmq
-
-```bash
-kubectl exec openstack-rabbitmq-rabbitmq-0 -- \
-  rabbitmqctl list_queues -p nova name state online --timeout 30 \
-  | grep 'reply_nova-conductor'
-
-kubectl exec openstack-rabbitmq-rabbitmq-0 -- \
-  rabbitmqctl delete_queue -p nova \
-  'reply_nova-conductor-1:health-probe-readiness:1'  
-
-```
-
-### 4. tekton tasks
-
-- 检查 Flux 镜像及 Chart 来源：
-
-```bash
-kubectl get ocirepositories,helmrepositories -A
-```
-
-- 检查 Tekton Pipeline：
-
-```bash
-kubectl get pipelinerun,taskrun -n tekton
-```
-
-```bash
-kubectl logs -n tekton-pipelines \
-  deployment/tekton-pipelines-controller \
-  --since=3h |
-  grep -Ei 'affinity-assistant|ff61967780|7vsl4|skncs'
-
-
-kubectl logs -n tekton \
-  create-feng-awc-2-1-skncs-kubernetes-install-pod-retry2 \
-  --all-containers=true \
-  --prefix=true \
-  --tail=200
-
-kubectl delete pod -n tekton --field-selector=status.phase=Failed
-
-kubectl get pod create-feng-cos-2-67-sfght-kubernetes-install-pod -n tekton -o json | jq '.spec.affinity'
-
-kubectl -n tekton patch taskrun \
-  create-feng-awc-2-1-skncs-bootstrap \
-  --type merge \
-  -p '{"spec":{"status":"TaskRunCancelled"}}'
-```
-
-## bao Command List
-
-```bash
-sudo -E kubectl -n taikun exec -it ccf-openbao-0 -c openbao -- sh
-
-bao kv get -format=json pipelines/feng-cai-2-74 | grep -oE '^ {6}"[^"]+":'
-
-bao kv get -field=result pipelines/feng-cai-2-74 | base64 -d
-```
-
-### 1. 用 SSH CA 签你自己的公钥
-
-- 每个集群在 OpenBao 里都有一个 SSH 引擎，挂载点就是集群名，角色是 `itera-role`：
-  - 挂载点：`feng-cai-2-74`
-  - 角色：`itera-role`，只允许签发给用户 `ubuntu`，证书有效期 24 小时
-
-- 在 OpenBao 的 pod 里把公钥内容贴进去，公钥不是机密。下面用 root 的 ed25519 公钥：
-
-```sh
-# 这里贴 /root/.ssh/id_ed25519.pub 的完整内容
-bao write -field=signed_key feng-cai-2-74/sign/itera-role \
-  valid_principals=ubuntu \
-  public_key='ssh-ed25519 AAAAC3...'
-```
-
-- 输出是一行证书，在 29-27 上保存到 root 密钥的同名目录。OpenSSH 会自动使用 `<密钥名>-cert.pub`：
-
-```bash
-sudo tee /root/.ssh/id_ed25519-cert.pub >/dev/null   # 粘贴上一步的输出，然后按 Ctrl-D
-sudo chmod 600 /root/.ssh/id_ed25519-cert.pub
-```
-
-- 用你原来的命令登录。证书会同时用于跳板机和 master-1：
-
-```bash
-ssh -i /root/.ssh/id_ed25519 \
-  -o 'ProxyCommand=ssh -i /root/.ssh/id_ed25519 -W %h:%p ubuntu@10.129.81.95' \
-  ubuntu@192.168.101.238
-```
-
-- 注意
-1. 证书 24 小时后失效，到时候重新签一次。
-2. 你的 token 要有权限对这个挂载点执行 `sign`。如果提示 permission denied，就用管理员 token。
-3. 如果登录失败，加上 `-v` 看服务器接受的是不是证书。
 
 
 

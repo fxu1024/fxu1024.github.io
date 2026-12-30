@@ -554,7 +554,7 @@ sudo ozone s3 getsecret --om-service-id=pvc-base-test
 
 | Field | Value |
 | :--- | :--- |
-| Instance Flavor | `c04m08` |
+| Instance Flavor | `c08m08` |
 | Node Count | `1` (must be odd: 1, 3, 5…) |
 | Storage Per Node (GB) | `30` |
 
