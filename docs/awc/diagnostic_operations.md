@@ -175,7 +175,7 @@ kubectl get events -A \
   --sort-by='.metadata.creationTimestamp' | tail -100
 ```
 
-- 结合你之前在 OpenStack、Octavia、Cinder CSI、DNS、cert-manager 和 Flux HelmRelease 上遇到的问题，重点关注以下方面：
+- 重点关注以下方面：
 
 | 检查项                             | 优先级 |
 | ------------------------------- | --- |
@@ -319,6 +319,75 @@ kubectl exec openstack-rabbitmq-rabbitmq-0 -- \
 kubectl exec openstack-rabbitmq-rabbitmq-0 -- \
   rabbitmqctl delete_queue -p nova \
   'reply_nova-conductor-1:health-probe-readiness:1'  
+```
+
+## Nova 和 Qemu 日志
+
+- 查看nova配置
+
+```bash
+for p in $(kubectl -n openstack get pod -l application=nova,component=compute -o name); do
+  echo "===== $p ====="
+  kubectl -n openstack exec "$p" -c nova-compute -- \
+    grep -E '^(virt_type|cpu_mode)[[:space:]]*=' /etc/nova/nova.conf
+done
+
+for p in $(kubectl -n openstack get pod -o name | grep nova-compute); do
+  kubectl -n openstack exec $p -c nova-compute -- grep reserved_host_memory_mb /etc/nova/nova.conf
+done
+```
+
+- 查看nova当前日志
+
+```bash
+# nova报`Instance shutdown by itself. Calling the stop API`，意思是 nova 发现虚机已经没在运行，就把状态同步成了关机。
+kubectl -n openstack get pods -o wide | grep nova-compute | grep ip-10-129-28-82
+
+for p in $(kubectl -n openstack get pod -l application=nova,component=compute -o name); do
+  echo "===== $p ====="
+  kubectl -n openstack logs "$p" -c nova-compute --since=48h | grep 'shutdown by itself'
+done
+```
+
+- 查看nova历史日志
+
+```bash
+# 查已经被轮转的日志，要到宿主机上读文件
+root@ip-10-129-28-82:/var/log/pods/openstack_nova-compute-default-slpk2_696cacd8-5388-4ef9-a725-d98486973278/nova-compute# ls
+0.log  1.log  1.log.20261223-135522.gz  1.log.20261230-135613
+
+root@ip-10-129-28-82:/var/log/pods/openstack_nova-compute-default-slpk2_696cacd8-5388-4ef9-a725-d98486973278/nova-compute# grep 'shutdown' 1.log.20261230-135613
+2026-12-27T15:45:00.373206158Z stdout F 2026-12-27 15:45:00.371 39348 WARNING nova.compute.manager [None req-48e59f1c-620b-4253-852f-e6f2fcb7f75a - - - - - -] [instance: 431a3320-32ab-49b7-80cf-08517f982af9] Instance shutdown by itself. Calling the stop API. Current vm_state: active, current task_state: None, original DB power_state: 1, current VM power_state: 4
+```
+
+- 查看qemu日志
+
+```bash
+# qemu `instance-00000168.log`（也就是 worker-1-2）里有一行 `08:50:19 shutting down, reason=crashed`。
+kubectl -n openstack get pods -o wide | grep libvirt
+
+kubectl -n openstack exec libvirt-libvirt-default-84m8s \
+  -c libvirt -- \
+  sh -c "grep -Rl '761d8bef-c72c-47fb-a387-0c1931b92f87' \
+  /var/log/libvirt/qemu /var/log/libvirt 2>/dev/null"
+
+kubectl -n openstack exec libvirt-libvirt-default-84m8s \
+  -c libvirt -- \
+  tail -n 200 /var/log/libvirt/qemu/instance-00000168.log
+```
+
+## Flux Command List
+
+```bash
+# 1. 源头 ConfigMap 里有没有这个键
+kubectl -n flux-system get cm cluster-vars -o jsonpath='{.data.nova_values_override}'
+
+# 2. site manifest 是否是新版本（revision 或时间应该变了）
+kubectl -n flux-system get ocirepository ccc-site-manifest \
+  -o jsonpath='{.status.artifact.revision}  {.status.artifact.lastUpdateTime}{"\n"}'
+
+# 3. HelmRelease 是否重新部署
+kubectl -n openstack get hr nova
 ```
 
 ## Openstack Command List

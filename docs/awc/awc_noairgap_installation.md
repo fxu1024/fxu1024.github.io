@@ -240,7 +240,6 @@ ssh-ed25519 xxxxx root@ip-10-129-29-27.iopscloud.cloudera.com
 | SSH User Name      | `feng`                   |
 | SSH Public Key     | Output from command above |
 | DNS Address 1      | `10.129.80.140`            |
-| DNS Address 2      | `172.17.64.15`             |
 | NTP Server         | Leave empty               |
 | Allowed Hosts      | Leave empty               |
 | Trusted Registries | Leave empty               |
